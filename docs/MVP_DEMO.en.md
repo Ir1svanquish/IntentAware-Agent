@@ -2,9 +2,9 @@
 
 # IntentAware-Agent MVP demo
 
-## Windows 64-bit download
+## Windows 64-bit portable package
 
-Follow the [Windows download steps](../README.en.md#windows-64-bit) to get `IntentAware.exe`. Double-click it for everyday use. For the offline demo, open PowerShell in the folder containing the EXE and run this command.
+Follow the [Windows download steps](../README.en.md#windows-64-bit) and extract the entire ZIP. For the offline demo, open PowerShell in the extracted `IntentAware` folder and run this command.
 
 ```powershell
 .\IntentAware.exe --lang en --demo --condition D --data-dir demo-mvp

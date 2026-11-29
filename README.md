@@ -10,9 +10,11 @@
 
 ### Windows 64 位
 
-1. 登录 GitHub，打开 [Windows 打包页面](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml)，进入最近一次成功的构建。
-2. 在构建页面底部的 **Artifacts** 区域点击 **IntentAware.exe** 下载。
-3. 双击下载的 `IntentAware.exe` 启动。无需解压或另装 Python。
+1. 登录 GitHub，打开 [Windows 打包页面](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml)，进入最近一次成功的便携版构建。
+2. 在构建页面底部的 **Artifacts** 区域下载 **IntentAware-Windows-x64.zip**。
+3. 全部解压后，打开 `IntentAware` 文件夹，双击 `IntentAware.exe`。无需另装 Python。
+
+移动程序时请移动整个 `IntentAware` 文件夹。程序依赖和资源放在 `_internal` 中。
 
 在 **设置 → 界面语言** 中选择简体中文或英文，重启后界面和反馈会一起切换。
 

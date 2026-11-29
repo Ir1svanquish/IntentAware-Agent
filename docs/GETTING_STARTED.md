@@ -1,6 +1,6 @@
 # 桌面应用上手指南
 
-Windows 64 位用户可以[下载 EXE](../README.md#windows-64-位)并双击启动。本指南中的 Python 命令需要先[从源码安装](../README.md#从源码运行)，再在仓库根目录用虚拟环境中的 Python 运行。当前任务识别和分类使用本地规则，委托使用离线示例，运行时无需联网或 API 密钥。
+Windows 64 位用户可以[下载便携版 ZIP](../README.md#windows-64-位)，全部解压后打开 `IntentAware` 文件夹，双击 `IntentAware.exe`。本指南中的 Python 命令需要先[从源码安装](../README.md#从源码运行)，再在仓库根目录用虚拟环境中的 Python 运行。当前任务识别和分类使用本地规则，委托使用离线示例，运行时无需联网或 API 密钥。
 
 ## 自动识别的日常使用
 

@@ -2,9 +2,9 @@
 
 # IntentAware-Agent MVP 演示
 
-## Windows 64 位免安装版
+## Windows 64 位便携版
 
-按 [Windows 下载步骤](../README.md#windows-64-位)获取 `IntentAware.exe`。双击即可日常使用。要进入离线演示，在 EXE 所在文件夹打开 PowerShell，运行以下命令。
+按 [Windows 下载步骤](../README.md#windows-64-位)下载便携版 ZIP 并全部解压。要进入离线演示，在解压后的 `IntentAware` 文件夹中打开 PowerShell，运行以下命令。
 
 ```powershell
 .\IntentAware.exe --lang zh --demo --condition D --data-dir demo-mvp

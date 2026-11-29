@@ -1,4 +1,4 @@
-"""Verify resources and the desktop demo in a built Windows executable."""
+"""Verify resources and the desktop demo in an extracted Windows package."""
 
 from contextlib import closing
 import json
@@ -12,16 +12,23 @@ import time
 
 
 def check_resources(executable: Path) -> None:
-    contents = subprocess.check_output(
-        ["pyi-archive_viewer", "-l", "-b", str(executable)],
-        text=True, errors="replace",
-    ).replace("\\", "/")
+    bundle = executable.parent
+    runtime = bundle / "_internal"
     source = Path(__file__).resolve().parents[1] / "src"
-    prompts = (source / "intentaware").glob("*/prompts/*.md")
-    missing = [path.relative_to(source).as_posix() for path in prompts
-               if path.relative_to(source).as_posix() not in contents]
+    prompts = sorted((source / "intentaware").glob("*/prompts/*.md"))
+    if not prompts:
+        raise RuntimeError("No prompts found in the source tree")
+
+    expected = [
+        bundle / "QUICKSTART.zh-CN.txt",
+        bundle / "QUICKSTART.en.txt",
+        runtime / "python311.dll",
+        runtime / "PySide6" / "plugins" / "platforms" / "qwindows.dll",
+        *(runtime / path.relative_to(source) for path in prompts),
+    ]
+    missing = [path.relative_to(bundle).as_posix() for path in expected if not path.is_file()]
     if missing:
-        raise RuntimeError(f"Missing packaged prompts: {', '.join(missing)}")
+        raise RuntimeError(f"Missing files in the portable package: {', '.join(missing)}")
 
 
 def wait_for_classification(process: subprocess.Popen, database: Path) -> str:

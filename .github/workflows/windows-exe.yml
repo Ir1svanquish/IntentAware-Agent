@@ -1,12 +1,15 @@
-name: Build Windows EXE
+name: Build Windows portable package
 
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
     paths:
       - ".github/workflows/windows-exe.yml"
       - "scripts/windows_entry.py"
       - "scripts/check_windows_exe.py"
+      - "scripts/windows-portable/**"
       - "pyproject.toml"
       - "src/**"
   workflow_dispatch:
@@ -32,22 +35,31 @@ jobs:
       - name: Install build dependencies
         run: python -m pip install . "PyInstaller==6.22.3"
 
-      - name: Build IntentAware.exe
+      - name: Build the portable folder
         run: >-
-          python -m PyInstaller --noconfirm --clean --onefile --windowed
-          --name IntentAware --collect-data intentaware
+          python -m PyInstaller --noconfirm --clean --onedir --windowed
+          --name IntentAware --contents-directory _internal --collect-data intentaware
           --copy-metadata PySide6-Essentials --copy-metadata shiboken6
           scripts/windows_entry.py
 
-      - name: Check resources and run the packaged demo
-        run: python scripts/check_windows_exe.py dist/IntentAware.exe
+      - name: Pack the portable folder
+        run: |
+          Copy-Item scripts/windows-portable/QUICKSTART.*.txt -Destination dist/IntentAware
+          python -m zipfile -c dist/IntentAware-Windows-x64.zip dist/IntentAware
+
+      - name: Extract the ZIP and run the packaged demo
+        run: |
+          $extractDir = Join-Path $env:RUNNER_TEMP "IntentAware portable test"
+          python -m zipfile -e dist/IntentAware-Windows-x64.zip "$extractDir"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/check_windows_exe.py "$extractDir/IntentAware/IntentAware.exe"
 
       - name: Print SHA-256
-        run: Get-FileHash dist/IntentAware.exe -Algorithm SHA256 | Format-List
+        run: Get-FileHash dist/IntentAware-Windows-x64.zip -Algorithm SHA256 | Format-List
 
-      - name: Upload IntentAware.exe
+      - name: Upload IntentAware-Windows-x64.zip
         uses: actions/upload-artifact@v7
         with:
-          path: dist/IntentAware.exe
+          path: dist/IntentAware-Windows-x64.zip
           archive: false
           if-no-files-found: error

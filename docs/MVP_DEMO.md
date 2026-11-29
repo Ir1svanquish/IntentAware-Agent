@@ -2,6 +2,11 @@
 
 # IntentAware-Agent MVP 演示
 
+## 下载项目
+
+1. 下载主分支的 ZIP。也可以在仓库首页点击绿色的 **Code** 按钮，选择 **Download ZIP**。[下载 ZIP](https://github.com/Ir1svanquish/IntentAware-Agent/archive/refs/heads/main.zip)
+2. 将 ZIP 解压，再打开 `IntentAware-Agent-main` 文件夹。包含 `start.bat` 和 `pyproject.toml` 的这一层就是下面提到的「仓库根目录」。
+
 ## 运行演示
 
 在仓库根目录的虚拟环境中安装应用，并为这次演示使用一个新的数据目录。演示使用模拟前台窗口、本地活动分类和一段预置的文档摘录。安装后可离线运行。

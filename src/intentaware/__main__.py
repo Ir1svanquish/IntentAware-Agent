@@ -25,6 +25,7 @@ def main(argv: list[str] | None = None) -> int:
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--demo", action="store_true", help=tr("用模拟窗口演示自动流程，不读取真实活动"))
     modes.add_argument("--manual", action="store_true", help=tr("以暂停自动识别的状态启动，可在界面开启"))
+    modes.add_argument("--vision-preview", action="store_true", help=tr("打开 Windows 视觉识别试用"))
     parser.add_argument("--data-dir", type=Path, help=tr("本地数据目录；演示默认使用独立的 demo 子目录"))
     parser.add_argument("--condition", choices=("G", "P", "I", "D"), default="D", help=tr("实验条件，默认 D"))
     parser.add_argument(
@@ -36,6 +37,8 @@ def main(argv: list[str] | None = None) -> int:
         help=tr("后台委托：demo 使用离线示例（默认），live 检索最多两份公开来源并调用 LLM 生成答案"),
     )
     args = parser.parse_args(argv)
+    if args.vision_preview and sys.platform != "win32":
+        parser.error(tr("整屏视觉识别试用需要 Windows。"))
 
     from PySide6.QtCore import QLocale, QLockFile, QSettings
     from PySide6.QtWidgets import QApplication, QMessageBox
@@ -156,7 +159,7 @@ def _run_workbench(app, args: argparse.Namespace, data_dir: Path, database: Path
             store, classifier=classifier, delegator=delegator,
             condition=Condition(args.condition), demo_mode=args.demo,
         )
-        monitor = TaskMonitor(
+        monitor = None if args.vision_preview else TaskMonitor(
             session, DemoObserver() if args.demo else None,
             enabled=True if args.demo else (False if args.manual else None),
             stable_seconds=0 if args.demo else 3,
@@ -165,9 +168,16 @@ def _run_workbench(app, args: argparse.Namespace, data_dir: Path, database: Path
         QMessageBox.critical(None, tr("无法启动"), tr("无法打开本地数据目录：\n{0}\n\n{1}", data_dir, exc))
         return 1
     window = MainWindow(session, monitor=monitor, demo=args.demo, formulator=formulator)
-    app.aboutToQuit.connect(monitor.close)
+    if monitor is not None:
+        app.aboutToQuit.connect(monitor.close)
     app.aboutToQuit.connect(session.close)
     window.show()
+    if args.vision_preview:
+        from intentaware.ui.vision_preview import VisionPreview
+
+        preview = VisionPreview(session, window)
+        window.menuBar().addAction(tr("专注悬浮窗"), preview.open_panel)
+        app.aboutToQuit.connect(preview.shutdown)
     return app.exec()
 
 

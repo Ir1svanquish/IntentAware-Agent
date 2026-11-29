@@ -7,5 +7,9 @@ IntentAware · Windows 64-bit portable edition
 Change the language under Settings → Interface language, then restart the app.
 By default, task data is stored in %LOCALAPPDATA%\IntentAware.
 
+Focus indicator preview
+Minimize the workbench to show the always-on-top status pill. Click it to review the latest analysis, edit the task, save a detour, or open delegation.
+Open Focus indicator from the workbench and select a display. For automatic distraction reminders, configure a service under Vision model and start Automatic mode.
+
 Demo and developer documentation
 https://github.com/Ir1svanquish/IntentAware-Agent

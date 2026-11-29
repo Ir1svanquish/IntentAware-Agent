@@ -224,6 +224,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self._build_sidebar())
 
         content = QVBoxLayout()
+        self.page_layout = content
         content.setContentsMargins(0, 0, 0, 0)
         content.setSpacing(0)
         layout.addLayout(content, 1)
@@ -260,6 +261,7 @@ class MainWindow(QMainWindow):
         content.addWidget(self.pages, 1)
 
         footer = QFrame()
+        self.page_footer = footer
         footer.setObjectName("footer")
         footer_row = QHBoxLayout(footer)
         footer_row.setContentsMargins(28, 8, 28, 8)

@@ -2,14 +2,20 @@
 
 # IntentAware-Agent MVP demo
 
-## Download the project
+## Windows 64-bit download
+
+Follow the [Windows download steps](../README.en.md#windows-64-bit) to get `IntentAware.exe`. Double-click it for everyday use. For the offline demo, open PowerShell in the folder containing the EXE and run this command.
+
+```powershell
+.\IntentAware.exe --lang en --demo --condition D --data-dir demo-mvp
+```
+
+## Run the demo from source
 
 1. Download the ZIP for the main branch. You can also select **Download ZIP** from the green **Code** menu on the repository home page. [Download ZIP](https://github.com/Ir1svanquish/IntentAware-Agent/archive/refs/heads/main.zip)
 2. Extract the ZIP and open the `IntentAware-Agent-main` folder. The folder containing `start.bat` and `pyproject.toml` is the repository root referred to below.
 
-## Run the demo
-
-From the repository root, install the app in a virtual environment and use a fresh demo data directory. The demo uses a simulated foreground window, local activity classification, and one preset documentation excerpt. After installation it runs offline.
+From the repository root, install the app in a virtual environment and use a fresh demo data directory. After installation it runs offline.
 
 ```bash
 python -m pip install .
@@ -18,11 +24,17 @@ python -m intentaware --lang en --demo --condition D --data-dir ./demo-mvp
 
 On Windows, `.\start.bat --lang en --demo --condition D --data-dir demo-mvp` sets up the virtual environment and launches the same demo.
 
+## Demo walkthrough
+
+The demo uses a simulated foreground window, local activity classification, and one preset documentation excerpt.
+
 1. Wait for the workbench to infer an IntentAware-Agent task from the simulated editor window.
 2. Open **Experiments & Logs → Load demo example**. Select **Save changes** to save the task, next step, and confirmed progress. Select **Analyze activity**, then **Save as detour** next to the assessment when it marks the activity as a possible detour.
 3. Open **Delegation → Prepare request**, then select **Confirm and submit** for the prefilled question about `argparse`. Wait for **Ready to deliver**. Open **Detours & Recovery** to see the saved progress and next step, then select **Back to workbench**. The answer stays hidden.
 4. Return to **Delegation** and choose **Reach checkpoint**. The answer reveals a checked excerpt and its source. Run with `--condition I` and a separate data directory to demonstrate immediate delivery with the same question and evidence.
 5. In research use, once an observer sees a meaningful edit to the original task, choose **Experiments & Logs → Record main-task edit**. The workbench records the displayed detour prompt separately. Choose **Export JSONL** and save as `events-demo.jsonl`. The export is tagged as a demo run.
+
+To check the exported events or reproduce the classification baseline, run these commands in the source checkout's virtual environment. Replace `events-demo.jsonl` with the path to the exported file.
 
 ```bash
 python -m experiments.evaluate check events-demo.jsonl

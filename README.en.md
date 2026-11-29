@@ -8,13 +8,13 @@ Language: [Chinese](README.md) | **English**
 
 A desktop workbench for keeping your main task, confirmed progress, and next action in view. Park a side question or delegate it in the background and bring the answer back at a checkpoint.
 
-This branch contains the Windows focus indicator preview. The portable build opens the full-display preview with automatic sampling, manual capture, and an always-on-top signal. In **Settings → Codex model**, choose an image-capable model and allow screenshots to share your signed-in Codex model between visual recognition and delegation. [Operation guide (Chinese)](docs/GETTING_STARTED.md#windows-专注悬浮窗试用)
+The portable Windows build offers full-display recognition and an always-on-top focus indicator. Select **Start focus** in the workbench to use automatic sampling or manual capture. In **Settings → Codex model**, choose an image-capable model and allow screenshot sharing to use the same Codex model for visual recognition and delegation. [Operation guide (Chinese)](docs/GETTING_STARTED.md#windows-专注悬浮窗试用)
 
 ## Quick start
 
 ### Windows 64-bit
 
-1. Sign in to GitHub, open the [Windows builds for `preview/focus-indicator`](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml?query=branch%3Apreview%2Ffocus-indicator), and select the latest successful run.
+1. Sign in to GitHub, open the [Windows builds for `main`](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml?query=branch%3Amain), and select the latest successful run.
 2. Download **IntentAware-Windows-x64.zip** from **Artifacts** at the bottom of the build page.
 3. Extract the entire ZIP, open the `IntentAware` folder, and double-click `IntentAware.exe`. No separate Python installation is required.
 
@@ -137,15 +137,6 @@ The evaluation plan includes a pilot, a within-participant study with **12–18 
 
 Key measures include macro-F1 and false-warning rates for activity classification, task completion and output quality, resumption time, source support, perceived burden, latency, and token usage. Resumption time ends at the next observable meaningful main-task edit.
 
-## Four-week development plan
-
-| Week | Main deliverables |
-| --- | --- |
-| **1** | Project foundation, PySide6 UI, shared schemas, SQLite and LLM adapters; begin study preparation |
-| **2** | End-to-end Goal & Intent and Detour & Resume flow |
-| **3** | Async Delegation, Deferred Delivery, study-condition switches, and integration tests |
-| **4** | Pilot and evaluation, analysis, demo, and final report |
-
 ## Project layout
 
 ```text
@@ -161,29 +152,16 @@ src/intentaware/
 
 experiments/        # Study tasks, logs, and analysis
 tests/              # Automated tests
-docs/               # Technical documentation and workstream guides
-TODO.md             # Development checklist
-CONTRIBUTING.md     # Team workflow
+docs/               # User guides and technical documentation
 ```
-
-## Team collaboration
-
-Team members can claim an entire workstream or specific subtasks through GitHub Issues:
-
-**[A Desktop UI](https://github.com/Ir1svanquish/IntentAware-Agent/issues/1)** · **[B NLP](https://github.com/Ir1svanquish/IntentAware-Agent/issues/2)** · **[C Task Memory](https://github.com/Ir1svanquish/IntentAware-Agent/issues/3)** · **[D Delegation](https://github.com/Ir1svanquish/IntentAware-Agent/issues/4)** · **[E Evaluation](https://github.com/Ir1svanquish/IntentAware-Agent/issues/5)** · **[F Contracts & Integration](https://github.com/Ir1svanquish/IntentAware-Agent/issues/6)**
-
-[All open tasks](https://github.com/Ir1svanquish/IntentAware-Agent/issues) · [Claiming & acceptance guide](docs/WORKSTREAMS.md) · [Development TODO](TODO.en.md) · [Contributing guide](CONTRIBUTING.en.md)
-
-
-### Join the development team
-
-Group members can comment with their GitHub handle and preferred module in [Join Request Issue #7](https://github.com/Ir1svanquish/IntentAware-Agent/issues/7). Maintainers can invite verified teammates; contributors may also fork and open Pull Requests.
 
 ## Data and privacy
 
-Automatic observation reads the foreground application name and window title. With the default local classifier, observations stay on the device. The app skips its own window and private windows or password managers covered by its rules. Add excluded applications in **Settings**, or pause recognition at any time.
+Window-title observation reads the foreground application name and title. With the default local classifier, observations stay on the device. The app skips its own window and private windows or password managers covered by its rules. Add excluded applications in **Settings**, or pause recognition at any time.
 
-When `--classifier llm` is enabled, the app sends the current goal, next step, confirmed progress, activity source, and current activity to the configured model endpoint. The activity may contain the foreground application name and window title. The app does not capture screenshots, keystrokes, or clipboard data, or read page, file, or document contents.
+When Windows full-display recognition uses a vision model, it sends a screenshot of the selected display, the current goal, and the next step to the configured service. Codex screenshot sharing requires permission, which you can revoke in Settings. The recognition allowlist limits which foreground apps can trigger capture. The screenshot includes every visible window on the selected display. For a Codex delegation, the app sends only the request you enter.
+
+When `--classifier llm` is enabled, the app sends the current goal, next step, confirmed progress, activity source, and current activity to the configured model endpoint. The activity may contain the foreground application name and window title.
 
 Tasks, confirmed progress, detours, and preferences are stored locally. The app saves task records in SQLite. Each database opens in one app window at a time. Use `--data-dir` with a separate folder to run a second window. Automatically seeded and user-edited task titles are saved and may include file or page names. Raw ongoing window titles are not appended to event exports. Review exported records for sensitive information that you explicitly saved. See the [setup guide (Chinese)](docs/GETTING_STARTED.md#本地数据与测试) for data locations and overrides.
 

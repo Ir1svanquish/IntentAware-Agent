@@ -6,13 +6,13 @@
 
 为学习、写作和编程保留主任务、已确认进度和下一步。临时问题可以暂存为支线，也可以交给后台处理，等到合适的检查点再看答案。
 
-本分支是 Windows 专注悬浮窗预览版。便携版默认启动整屏识别模式，支持自动取样、手动截图和置顶信号灯。在 **设置 → Codex 模型** 选择支持图片的型号并授权截图后，视觉识别和后台委托可以共用同一个已登录的 Codex 模型。[操作指南](docs/GETTING_STARTED.md#windows-专注悬浮窗试用)
+Windows 便携版支持整屏识别和置顶专注信号灯。在工作台点击 **开始专注** 后，可选择自动取样或手动截图。在 **设置 → Codex 模型** 选择支持图片的型号并授权发送截图后，视觉识别和后台委托可以共用一个 Codex 模型。[操作指南](docs/GETTING_STARTED.md#windows-专注悬浮窗试用)
 
 ## 快速开始
 
 ### Windows 64 位
 
-1. 登录 GitHub，打开 [`preview/focus-indicator` 的 Windows 构建列表](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml?query=branch%3Apreview%2Ffocus-indicator)，选择最近一次成功的构建。
+1. 登录 GitHub，打开 [`main` 的 Windows 构建列表](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml?query=branch%3Amain)，选择最近一次成功的构建。
 2. 在构建页面底部的 **Artifacts** 区域下载 **IntentAware-Windows-x64.zip**。
 3. 全部解压后，打开 `IntentAware` 文件夹，双击 `IntentAware.exe`。无需另装 Python。
 
@@ -137,15 +137,6 @@ python3 -m venv .venv
 
 主要指标包括活动分类的 Macro-F1 和误提醒率、任务完成与输出质量、恢复主任务所需时间、委托答案的引用支持情况、用户感知负担、延迟和 Token 使用量。恢复时间以可记录的下一次有效主任务编辑为终点。
 
-## 四周开发计划
-
-| 周次 | 主要交付 |
-| --- | --- |
-| **第 1 周** | 项目框架、PySide6 界面、共享数据结构、SQLite 与 LLM 接口；启动实验准备 |
-| **第 2 周** | Goal & Intent、Detour & Resume 的完整基础流程 |
-| **第 3 周** | Async Delegation、Deferred Delivery、实验条件切换与集成测试 |
-| **第 4 周** | 预实验与评估、结果分析、演示和最终报告 |
-
 ## 项目结构
 
 ```text
@@ -161,29 +152,16 @@ src/intentaware/
 
 experiments/        # 实验任务、日志与分析
 tests/              # 自动化测试
-docs/               # 技术文档与分工说明
-TODO.md             # 开发任务清单
-CONTRIBUTING.md     # 团队协作规范
+docs/               # 使用指南与技术文档
 ```
-
-## 小组协作
-
-项目开放六个任务板块，组员可以在对应 GitHub Issue 中认领整个模块或具体子任务：
-
-**[A 桌面界面](https://github.com/Ir1svanquish/IntentAware-Agent/issues/1)** · **[B NLP](https://github.com/Ir1svanquish/IntentAware-Agent/issues/2)** · **[C 任务记忆](https://github.com/Ir1svanquish/IntentAware-Agent/issues/3)** · **[D 异步委托](https://github.com/Ir1svanquish/IntentAware-Agent/issues/4)** · **[E 研究评估](https://github.com/Ir1svanquish/IntentAware-Agent/issues/5)** · **[F 接口与集成](https://github.com/Ir1svanquish/IntentAware-Agent/issues/6)**
-
-[查看所有待认领任务](https://github.com/Ir1svanquish/IntentAware-Agent/issues) · [详细认领与验收指南](docs/WORKSTREAMS.md) · [开发 TODO](TODO.md) · [协作规范](CONTRIBUTING.md)
-
-
-### 加入开发组
-
-组员可在 [加入申请 Issue #7](https://github.com/Ir1svanquish/IntentAware-Agent/issues/7) 留下 GitHub 用户名和想认领的模块，维护者确认后邀请加入；也可先 Fork 仓库提交 Pull Request。
 
 ## 数据与隐私
 
-自动观察只读取前台应用名称和窗口标题。默认使用本地规则分类，观察数据留在本机。应用会跳过自身窗口和符合过滤规则的隐私窗口与密码管理器。可在「设置」中增加排除应用，也可随时暂停识别。
+基于窗口标题的观察只读取前台应用名称和窗口标题。默认使用本地规则分类，观察数据留在本机。应用会跳过自身窗口和符合过滤规则的隐私窗口与密码管理器。可在「设置」中增加排除应用，也可随时暂停识别。
 
-启用 `--classifier llm` 后，主任务、下一步、已确认进度、活动来源和当前活动会发送到配置的模型端点。当前活动可能包含前台应用名称和窗口标题。应用不采集截图、键盘输入或剪贴板，也不读取页面、文件或文档正文。
+Windows 整屏识别调用视觉模型时，会将所选显示器的截图、当前目标和下一步发送给配置的服务。使用 Codex 发送截图需要授权，可在设置中撤销。识别白名单限制触发截图的前台应用，截图仍包含所选显示器上的全部可见窗口。通过 Codex 提交委托时，应用只发送用户填写的委托内容。
+
+启用 `--classifier llm` 后，主任务、下一步、已确认进度、活动来源和当前活动会发送到配置的模型端点。当前活动可能包含前台应用名称和窗口标题。
 
 任务、用户确认的进度、支线和设置保存在本地 SQLite。自动生成或人工修正的任务标题也会保存，可能包含文件或页面名称；持续观察到的原始窗口标题不会追加到事件导出中。导出实验记录前检查是否含有用户主动保存的敏感内容。数据目录与切换方法见[上手指南](docs/GETTING_STARTED.md#本地数据与测试)。
 

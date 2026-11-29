@@ -1,0 +1,53 @@
+name: Build Windows EXE
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/windows-exe.yml"
+      - "scripts/windows_entry.py"
+      - "scripts/check_windows_exe.py"
+      - "pyproject.toml"
+      - "src/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-exe:
+    name: Package and verify Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          architecture: x64
+
+      - name: Install build dependencies
+        run: python -m pip install . "PyInstaller==6.22.3"
+
+      - name: Build IntentAware.exe
+        run: >-
+          python -m PyInstaller --noconfirm --clean --onefile --windowed
+          --name IntentAware --collect-data intentaware
+          --copy-metadata PySide6-Essentials --copy-metadata shiboken6
+          scripts/windows_entry.py
+
+      - name: Check resources and run the packaged demo
+        run: python scripts/check_windows_exe.py dist/IntentAware.exe
+
+      - name: Print SHA-256
+        run: Get-FileHash dist/IntentAware.exe -Algorithm SHA256 | Format-List
+
+      - name: Upload IntentAware.exe
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/IntentAware.exe
+          archive: false
+          if-no-files-found: error

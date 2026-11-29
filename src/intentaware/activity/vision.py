@@ -3,13 +3,13 @@
 from base64 import b64encode
 from dataclasses import dataclass
 from ntpath import basename
-from urllib.parse import urlsplit
 
 from PySide6.QtCore import QBuffer, QIODevice, Qt
 from PySide6.QtGui import QImage
 
 from intentaware.contracts import ActivityLabel
 from intentaware.localization import get_language, tr
+from intentaware.model_service import model_base_url as vision_endpoint
 from intentaware.nlp.config import LlmConfig
 from intentaware.nlp.errors import NlpResponseError
 from intentaware.nlp.llm import OpenAICompatibleClient
@@ -59,17 +59,6 @@ class VisualAssessment:
     activity: str
     evidence: str
     source: str = "vision"
-
-
-def vision_endpoint(base_url: str) -> str:
-    address = base_url.strip().rstrip("/")
-    url = urlsplit(address)
-    if (not url.hostname or url.username or url.password or url.query or url.fragment
-            or not (url.scheme == "https" or (
-                url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"}
-            ))):
-        raise ValueError(tr("模型地址需要 HTTPS 或本机 HTTP 地址。"))
-    return address
 
 
 def vision_config(base_url: str, model: str, key: str) -> LlmConfig:

@@ -11,7 +11,7 @@ from PySide6.QtCore import QEvent, QPoint, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QImage, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QMessageBox, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
+    QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from intentaware.activity.vision import (
@@ -30,7 +30,6 @@ from intentaware.nlp.local import classify_matching_foreground
 
 from .focus_indicator import FocusIndicator
 from .theme import apply_theme
-from .vision_model_dialog import VisionModelDialog
 from .window import CLASSIFICATIONS, DELEGATION, PAGES, SETTINGS, WORKBENCH
 
 
@@ -245,8 +244,9 @@ class VisionPreview(QDialog):
         workbench.capture_shortcut_requested.connect(self._save_shortcut)
         self._sync_shortcut()
         workbench.codex_model_changed.connect(self._sync_codex_model)
+        workbench.vision_model_changed.connect(self._use_compatible_model)
         workbench.vision_service_requested.connect(self._configure)
-        self._sync_codex_model()
+        self._use_compatible_model(workbench.model_services.get("vision"))
 
     def eventFilter(self, watched, event) -> bool:
         if watched is self.workbench:
@@ -497,14 +497,17 @@ class VisionPreview(QDialog):
 
     def _model_status(self) -> None:
         model = self.workbench.codex_model
-        if model.id and model.supports_images is False:
+        needs_key = getattr(self.config, "requires_key", False) and not self.config.api_key
+        if needs_key:
+            warning = tr("请在设置中为此模型服务重新输入 API key。")
+        elif model.id and model.supports_images is False:
             warning = tr("所选 Codex 模型仅支持文本")
         elif model.supports_images and not model.vision_allowed:
             warning = tr("尚未允许向 Codex 发送截图")
         else:
             warning = tr("视觉模型未配置")
         self.model_warning.setText(warning)
-        self.model_warning.setVisible(self.config is None)
+        self.model_warning.setVisible(self.config is None or needs_key)
         self.status.clear()
 
     def _open_model_settings(self) -> None:
@@ -512,9 +515,11 @@ class VisionPreview(QDialog):
             self._configure()
             return
         self.navigation.setCurrentIndex(SETTINGS + 1)
-        self.workbench._show_codex_settings()
+        self.workbench.show_model_settings()
 
     def _sync_codex_model(self, prefer_codex: bool = False) -> None:
+        if "vision" in self.workbench.model_services:
+            return
         model = self.workbench.codex_model
         compatible = self.config is not None and not isinstance(self.config, CodexVision)
         use_codex = model.supports_images and model.vision_allowed
@@ -541,21 +546,13 @@ class VisionPreview(QDialog):
             self._model_status()
             self._update_indicator()
 
+    def _use_compatible_model(self, config) -> None:
+        self._set_vision_config(config)
+        if config is None:
+            self._sync_codex_model()
+
     def _configure(self) -> None:
-        current = self.config if not isinstance(self.config, CodexVision) else None
-        dialog = VisionModelDialog(self.workbench.pages.window(), current)
-        accepted, config = dialog.exec(), dialog.config
-        dialog.deleteLater()
-        if not accepted or config is None:
-            return
-        answer = QMessageBox.question(
-            self.workbench.pages.window(), tr("允许视觉分析"),
-            tr("启用后，试用版会将选定显示器截图和主任务发送到 {0}。自动模式也适用。你同意吗？", config.base_url),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if answer == QMessageBox.StandardButton.Yes:
-            self._set_vision_config(config)
+        self.workbench._open_model_service("vision")
 
     def _enter_focus(self) -> None:
         self.workbench.showMinimized()
@@ -852,7 +849,7 @@ class VisionPreview(QDialog):
             except (NlpError, ValueError, OSError) as error:
                 self.problem = True
                 self.summary.setText(tr("视觉分析暂不可用"))
-                self.status.setText(str(error) if isinstance(self.config, CodexVision) and isinstance(error, NlpError)
+                self.status.setText(str(error) if isinstance(error, NlpError)
                                     else tr("检查模型地址、密钥及模型是否支持图像。"))
             else:
                 self._apply_assessment(result)

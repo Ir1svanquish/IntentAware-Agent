@@ -18,7 +18,7 @@ from .vision import vision_endpoint
 class ModelChoice:
     id: str
     name: str
-    supports_images: bool = False
+    supports_images: bool | None = False
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -44,12 +44,20 @@ def _options(rows: list[dict], id_key: str) -> list[ModelChoice]:
             identifier = identifier.strip()
             name = row.get("display_name")
             name = name if isinstance(name, str) and name else identifier
-            modalities = row.get("input_modalities")
-            supports_images = isinstance(modalities, list) and "image" in modalities
+            modalities = _modalities(row)
+            supports_images = "image" in modalities if modalities is not None else None
             choices.setdefault(identifier, ModelChoice(identifier, name, supports_images))
     if not choices:
         raise NlpResponseError(tr("没有返回可选模型。"))
     return list(choices.values())
+
+
+def _modalities(row: dict) -> list | None:
+    advertised = row.get("input_modalities")
+    architecture = row.get("architecture")
+    if not isinstance(advertised, list) and isinstance(architecture, dict):
+        advertised = architecture.get("input_modalities")
+    return advertised if isinstance(advertised, list) else None
 
 
 def list_codex_models(executable: Path, *, modality: str = "image") -> list[ModelChoice]:
@@ -74,7 +82,7 @@ def list_codex_delegation_models() -> list[ModelChoice]:
     return list_codex_models(executable, modality="text")
 
 
-def list_service_models(base_url: str, api_key: str) -> list[ModelChoice]:
+def list_service_models(base_url: str, api_key: str, *, modality: str = "image") -> list[ModelChoice]:
     address = vision_endpoint(base_url)
     headers = {"Accept": "application/json"}
     if api_key.strip():
@@ -91,5 +99,5 @@ def list_service_models(base_url: str, api_key: str) -> list[ModelChoice]:
     if len(raw) > limit:
         raise NlpResponseError(tr("模型列表超过大小限制。"))
     rows = [row for row in _rows(raw, "data")
-            if not isinstance(row.get("input_modalities"), list) or "image" in row["input_modalities"]]
+            if (modalities := _modalities(row)) is None or modality in modalities]
     return _options(rows, "id")

@@ -29,12 +29,15 @@ from intentaware.delegation import (
     DelegationDraft, DelegationError, LiveDelegator, LlmRequestFormulator, LocalRequestFormulator,
 )
 from intentaware.delegation.codex import CodexDelegator
+from intentaware.delegation.compatible import CompatibleDelegator
 from intentaware.delegation.demo import DEMO_QUESTION
 from intentaware.memory.resume import recovery_key, recovery_text
+from intentaware.model_service import load_model_services, save_model_service
 from intentaware.nlp import LlmActivityClassifier, NlpError
 
 from .icons import ICON_COLOR, icon
 from .theme import APPEARANCE_SETTING, apply_application_appearance, apply_theme
+from .vision_model_dialog import VisionModelDialog
 
 if TYPE_CHECKING:
     from intentaware.activity.monitor import TaskMonitor
@@ -189,6 +192,7 @@ class MainWindow(QMainWindow):
     vision_alert_settings_changed = Signal(int, bool)
     vision_service_requested = Signal()
     codex_model_changed = Signal(bool)
+    vision_model_changed = Signal(object)
     appearance_changed = Signal(str)
 
     def __init__(self, session: "DesktopSession", monitor: "TaskMonitor | None" = None,
@@ -202,13 +206,16 @@ class MainWindow(QMainWindow):
         self._visual_result: tuple[tuple[str, str, str], VisualAssessment] | None = None
         self._uses_llm = isinstance(session.classifier, LlmActivityClassifier)
         self._uses_live_delegator = isinstance(session.delegator, LiveDelegator)
-        self._uses_codex_delegator = isinstance(session.delegator, CodexDelegator)
+        self._configurable_delegation = isinstance(session.delegator, (CodexDelegator, CompatibleDelegator))
         self.codex_model = load_codex_model(session.store)
-        if self._uses_codex_delegator and not self.codex_model.id:
+        if isinstance(session.delegator, CodexDelegator) and not self.codex_model.id:
             self.codex_model = CodexModel(session.delegator.model)
+        self.model_services = load_model_services(session.store)
+        if self._configurable_delegation and "delegation" in self.model_services:
+            session.delegator = CompatibleDelegator(self.model_services["delegation"])
         self._codex_catalog_executor = (
             ThreadPoolExecutor(max_workers=1, thread_name_prefix="codex-catalog")
-            if self._uses_codex_delegator or vision_mode else None
+            if self._configurable_delegation or vision_mode else None
         )
         self._codex_catalog_future: Future[list[ModelChoice]] | None = None
         self.formulator = (
@@ -629,8 +636,8 @@ class MainWindow(QMainWindow):
         heading.addWidget(_label(tr("交给后台的问题"), "heading"))
         heading.addStretch()
         provider_name = tr("公开检索 · LLM") if self._uses_live_delegator else tr("离线演示")
-        self.delegation_badge = _label("Codex" if self._uses_codex_delegator else provider_name, "badge")
-        if self._uses_live_delegator or self._uses_codex_delegator:
+        self.delegation_badge = _label("Codex" if self._configurable_delegation else provider_name, "badge")
+        if self._uses_live_delegator or self._configurable_delegation:
             self.delegation_badge.setProperty("tone", "accent")
         heading.addWidget(self.delegation_badge)
         delegation.addLayout(heading)
@@ -641,13 +648,15 @@ class MainWindow(QMainWindow):
             "muted",
             wrap=True,
         )
-        if self._uses_codex_delegator:
+        if self._configurable_delegation:
             setup = QHBoxLayout()
             setup.addWidget(self.delegation_mode_hint, 1)
+            self.configure_model_button = _button(tr("配置委托模型"), lambda: self._open_model_service("delegation"))
             self.configure_codex_button = _button(tr("选择 Codex 模型"), self._show_codex_settings)
+            setup.addWidget(self.configure_model_button)
             setup.addWidget(self.configure_codex_button)
             delegation.addLayout(setup)
-            self._update_codex_delegation()
+            self._update_model_delegation()
         else:
             delegation.addWidget(self.delegation_mode_hint)
         if self._draft_executor is not None:
@@ -663,7 +672,7 @@ class MainWindow(QMainWindow):
         self.formulate_button = _button(
             tr("用模型整理") if self._draft_executor is not None else tr("整理请求"), self._formulate
         )
-        self.formulate_button.setVisible(not self._uses_codex_delegator)
+        self.formulate_button.setVisible(not self._configurable_delegation)
         controls.addWidget(self.formulate_button)
         self.submit_button = _button(tr("提交委托"), self._submit, primary=True)
         self.submit_button.setVisible(not self._uses_live_delegator)
@@ -782,6 +791,8 @@ class MainWindow(QMainWindow):
 
     def _build_settings(self) -> QWidget:
         page, layout = self._page()
+        if self._configurable_delegation or self.vision_mode:
+            self._build_model_settings(layout)
         if self._codex_catalog_executor is not None:
             self._build_codex_settings(layout)
         panel, language = _card(tr("语言"))
@@ -839,6 +850,71 @@ class MainWindow(QMainWindow):
         layout.addWidget(privacy)
         layout.addStretch()
         return page
+
+    def _build_model_settings(self, layout) -> None:
+        self.model_service_panel, controls = _card(tr("AI 模型"))
+        self.model_service_labels = {}
+        if self._configurable_delegation:
+            self._model_service_row(controls, "delegation", "委托模型", "配置委托模型")
+        if self.vision_mode:
+            self._model_service_row(controls, "vision", "视觉模型", "配置视觉模型")
+        self._refresh_model_settings()
+        layout.addWidget(self.model_service_panel)
+
+    def _model_service_row(self, layout, role: str, label: str, action: str) -> None:
+        row = QHBoxLayout()
+        status = _label("", "muted", wrap=True)
+        self.model_service_labels[role] = status
+        row.addWidget(_label(tr(label), "heading"))
+        row.addWidget(status, 1)
+        row.addWidget(_button(tr(action), lambda: self._open_model_service(role)))
+        layout.addLayout(row)
+
+    def _refresh_model_settings(self) -> None:
+        for role, label in self.model_service_labels.items():
+            config = self.model_services.get(role)
+            text = config.model if config else tr("使用默认设置")
+            if config and config.requires_key and not config.api_key:
+                text = tr("{0} · 需要 API key", config.model)
+            label.setText(text)
+
+    def show_model_settings(self) -> None:
+        self._show_page(SETTINGS)
+        self.pages.widget(SETTINGS).ensureWidgetVisible(self.model_service_panel)
+
+    def _open_model_service(self, role: str) -> None:
+        dialog = VisionModelDialog(self.pages.window(), self.model_services.get(role), role=role,
+                                   allow_both=self._configurable_delegation and self.vision_mode)
+        accepted = dialog.exec()
+        config, roles = dialog.config, dialog.roles
+        dialog.deleteLater()
+        if not accepted:
+            return
+        if config is not None and "vision" in roles and config != self.model_services.get("vision"):
+            answer = QMessageBox.question(
+                self.pages.window(), tr("允许视觉分析"),
+                tr("视觉识别会将所选显示器的截图、主任务和下一步发送到 {0}。是否允许？", config.base_url),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        self._perform(lambda: self.apply_model_service(config, roles))
+
+    def apply_model_service(self, config, roles: tuple[str, ...]) -> str:
+        save_model_service(self.session.store, config, roles)
+        for role in roles:
+            if config is None:
+                self.model_services.pop(role, None)
+            else:
+                self.model_services[role] = config
+        if "delegation" in roles and self._configurable_delegation:
+            self.session.delegator = CompatibleDelegator(config) if config else CodexDelegator(self.codex_model.id)
+            self._update_model_delegation()
+        if "vision" in roles:
+            self.vision_model_changed.emit(config)
+        self._refresh_model_settings()
+        return tr("已保存模型配置。")
 
     def _build_codex_settings(self, layout) -> None:
         panel, controls = _card(tr("Codex 模型"))
@@ -927,9 +1003,9 @@ class MainWindow(QMainWindow):
         if model != self.codex_model:
             model.save(self.session.store)
             self.codex_model = model
-        if self._uses_codex_delegator and self.session.delegator.model != model.id:
+        if isinstance(self.session.delegator, CodexDelegator) and self.session.delegator.model != model.id:
             self.session.delegator = CodexDelegator(model.id)
-            self._update_codex_delegation()
+            self._update_model_delegation()
         if self.vision_mode:
             self._sync_codex_vision_checkbox()
             self.codex_model_changed.emit(prefer_codex)
@@ -957,12 +1033,21 @@ class MainWindow(QMainWindow):
         )):
             self._sync_codex_vision_checkbox()
 
-    def _update_codex_delegation(self) -> None:
-        model = self.session.delegator.model
-        self.configure_codex_button.setVisible(not model)
-        self.delegation_mode_hint.setText(tr("提交时只发送你输入的委托内容。") if model else
-                                          tr("请先在设置中选择 Codex 模型。"))
-        self.delegation_mode_hint.setProperty("role", "muted" if model else "error")
+    def _delegation_model_ready(self) -> bool:
+        backend = self.session.delegator
+        if isinstance(backend, CompatibleDelegator):
+            return not backend.config.requires_key or bool(backend.config.api_key)
+        return not isinstance(backend, CodexDelegator) or bool(backend.model)
+
+    def _update_model_delegation(self) -> None:
+        compatible = isinstance(self.session.delegator, CompatibleDelegator)
+        ready = self._delegation_model_ready()
+        self.delegation_badge.setText(tr("AI 助手") if compatible else "Codex")
+        self.configure_model_button.setVisible(not ready)
+        self.configure_codex_button.setVisible(not compatible and not ready)
+        self.delegation_mode_hint.setText(tr("提交时只发送你输入的委托内容。") if ready else
+                                          tr("请先配置委托模型。"))
+        self.delegation_mode_hint.setProperty("role", "muted" if ready else "error")
         self.delegation_mode_hint.style().unpolish(self.delegation_mode_hint)
         self.delegation_mode_hint.style().polish(self.delegation_mode_hint)
 
@@ -1251,7 +1336,9 @@ class MainWindow(QMainWindow):
         if self.session.condition in (Condition.I, Condition.D):
             if self._uses_live_delegator:
                 description = description.replace("离线委托", "公开检索委托")
-            elif self._uses_codex_delegator:
+            elif isinstance(self.session.delegator, CompatibleDelegator):
+                description = description.replace("离线委托", "AI 委托")
+            elif self._configurable_delegation:
                 description = description.replace("离线委托", "Codex 委托")
         self.condition_description.setText(tr(description))
 
@@ -1398,15 +1485,15 @@ class MainWindow(QMainWindow):
             return
 
         def submit() -> str:
-            if self._uses_codex_delegator and not self.session.delegator.model:
-                raise ValueError(tr("请先在设置中选择 Codex 模型。"))
+            if not self._delegation_model_ready():
+                raise ValueError(tr("请先配置委托模型。"))
             job = self.session.submit_delegation(self.question_input.text())
             self.question_input.clear()
             self._cancel_draft()
             self._show_page(DELEGATION)
             self._refresh_jobs(job.id)
-            if self._uses_codex_delegator:
-                return tr("已提交给 Codex，后台处理期间可以继续工作。")
+            if self._configurable_delegation:
+                return tr("委托已提交，后台处理期间可以继续工作。")
             return tr("已提交离线演示委托，后台处理期间可以继续工作。")
         self._perform(submit)
 
@@ -1574,9 +1661,8 @@ class MainWindow(QMainWindow):
         drafting = self._draft_future is not None
         can_draft = delegation and has_goal and not drafting
         self.question_input.setEnabled(can_draft)
-        self.formulate_button.setEnabled(can_draft and not self._uses_codex_delegator)
-        codex_ready = not self._uses_codex_delegator or bool(self.session.delegator.model)
-        self.submit_button.setEnabled(can_draft and not self._uses_live_delegator and codex_ready)
+        self.formulate_button.setEnabled(can_draft and not self._configurable_delegation)
+        self.submit_button.setEnabled(can_draft and not self._uses_live_delegator and self._delegation_model_ready())
         for field in (self.draft_question_input, self.draft_scope_input, self.draft_output_input,
                       self.clarification_input, self.apply_clarification_button):
             field.setEnabled(can_draft)

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 import json
+import re
 import socket
 import time
 from typing import Protocol
@@ -58,21 +59,30 @@ class OpenAICompatibleClient:
     ) -> dict:
         self.last_usage = {}
         self.last_latency_ms = None
-        content = self._request(system, user)
+        if not self.config.use_json_mode:
+            system += "\nReturn only a JSON object matching this schema:\n" + json.dumps(schema, ensure_ascii=False)
+        content = self._request(system, user, use_json_mode=self.config.use_json_mode)
+        if not self.config.use_json_mode and (block := re.fullmatch(r"\s*```(?:json)?\s*(.*?)\s*```\s*", content, re.I | re.S)):
+            content = block.group(1)
         data = _decode_content(content)
         validate_json(data, schema, context=tr("模型返回"))
         return data
 
-    def _request(self, system: str, user: MessageContent) -> str:
+    def complete_text(self, *, system: str, user: MessageContent) -> str:
+        self.last_usage = {}
+        self.last_latency_ms = None
+        return self._request(system, user, use_json_mode=False)
+
+    def _request(self, system: str, user: MessageContent, *, use_json_mode: bool) -> str:
         payload = {
             "model": self.config.model,
-            "temperature": self.config.temperature,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
-            "response_format": {"type": "json_object"},
         }
+        if use_json_mode:
+            payload.update(temperature=self.config.temperature, response_format={"type": "json_object"})
         headers = self._headers()
         attempts = self.config.max_retries + 1
 
@@ -93,6 +103,8 @@ class OpenAICompatibleClient:
                     self._sleep(_backoff(attempt))
                     continue
                 if exc.code in (401, 403):
+                    if not self.config.use_json_mode:
+                        raise NlpTransportError(tr("模型服务鉴权失败（HTTP {0}），请检查 API key。", exc.code)) from None
                     raise NlpTransportError(
                         tr("模型服务鉴权失败（HTTP {0}），请检查 {1}。", exc.code, API_KEY_ENV)
                     ) from None
@@ -105,6 +117,8 @@ class OpenAICompatibleClient:
                     raise NlpTimeoutError(
                         tr("模型服务在 {0:g} 秒内没有响应。", self.config.timeout)
                     ) from None
+                if not self.config.use_json_mode:
+                    raise NlpTransportError(tr("无法连接模型服务，请检查地址和网络。")) from None
                 raise NlpTransportError(
                     tr("无法连接模型服务，请检查网络或 INTENTAWARE_LLM_BASE_URL。")
                 ) from None
@@ -112,6 +126,8 @@ class OpenAICompatibleClient:
         raise NlpTransportError(tr("模型请求失败：重试次数已用尽。"))  # pragma: no cover
 
     def _headers(self) -> dict:
+        if self.config.requires_key and not self.config.api_key:
+            raise NlpConfigError(tr("请在设置中为此模型服务重新输入 API key。"))
         headers = {"Content-Type": "application/json; charset=utf-8"}
         if self.config.api_key:
             headers["Authorization"] = f"Bearer {self.config.api_key}"
@@ -140,10 +156,15 @@ class FakeLLMClient:
         return response
 
 
+class _NoRedirect(urlrequest.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 def _post_json(url: str, payload: dict, headers: dict, timeout: float) -> bytes:
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     request = urlrequest.Request(url, data=body, headers=headers, method="POST")
-    with urlrequest.urlopen(request, timeout=timeout) as response:
+    with urlrequest.build_opener(_NoRedirect).open(request, timeout=timeout) as response:
         return response.read()
 
 

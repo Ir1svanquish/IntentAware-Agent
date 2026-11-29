@@ -1,37 +1,47 @@
-"""Configure the optional OpenAI-compatible visual service."""
+"""Configure a compatible service for either or both AI features."""
 
 from concurrent.futures import ThreadPoolExecutor
 import os
 
 from PySide6.QtCore import QTimer, Qt
-from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+)
 
-from intentaware.activity.vision import vision_config, vision_endpoint
 from intentaware.activity.vision_catalog import list_service_models
 from intentaware.localization import tr
+from intentaware.model_service import model_base_url, model_service_config
 from intentaware.nlp.errors import NlpError
 
 
+IMAGE_ROLE = Qt.ItemDataRole.UserRole + 1
+
+
 class VisionModelDialog(QDialog):
-    def __init__(self, parent, config) -> None:
+    def __init__(self, parent, config, *, role: str = "vision", allow_both: bool = False) -> None:
         super().__init__(parent)
-        self.setWindowTitle(tr("配置兼容视觉服务"))
+        self.setWindowTitle(tr("配置视觉模型" if role == "vision" else "配置委托模型"))
         self.setMinimumWidth(515)
         self.config = None
+        self.role = role
         self.future = None
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="model-catalog")
         self.timer = QTimer(self, interval=80)
         self.timer.timeout.connect(self._poll_models)
         self.finished.connect(self._stop_listing)
 
-        self.preferred = config.model if config else os.getenv("INTENTAWARE_VISION_MODEL", "")
-        self.url = QLineEdit(config.base_url if config else os.getenv("INTENTAWARE_VISION_BASE_URL", ""))
+        prefix = "INTENTAWARE_VISION" if role == "vision" else "INTENTAWARE_LLM"
+        self.preferred = config.model if config else os.getenv(f"{prefix}_MODEL", "")
+        self.url = QLineEdit(config.base_url if config else os.getenv(f"{prefix}_BASE_URL", ""))
         self.url.setPlaceholderText("http://localhost:11434/v1")
-        self.key = QLineEdit(config.api_key if config else os.getenv("INTENTAWARE_VISION_API_KEY", ""))
+        self.key = QLineEdit(config.api_key if config else os.getenv(f"{prefix}_API_KEY", "") if self.url.text() else "")
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
+        self._initial_key = self.key.text()
         self.model = QComboBox()
         self.model.setAccessibleName(tr("可用模型"))
-        self.model.setPlaceholderText(tr("选择模型"))
+        self.model.setEditable(True)
+        self.model.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.model.lineEdit().setPlaceholderText(tr("读取或输入模型 ID"))
         self.model.setMinimumContentsLength(16)
         self.model.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.reload = QPushButton(tr("读取模型"))
@@ -51,7 +61,10 @@ class VisionModelDialog(QDialog):
         self.form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         self.form.addRow(tr("模型地址"), self.url)
         self.form.addRow("API key", self.key)
-        self.form.addRow(tr("可用模型"), models)
+        self.form.addRow(tr("模型"), models)
+        self.both = QCheckBox(tr("也用于后台委托" if role == "vision" else "也用于视觉识别"))
+        self.both.setVisible(allow_both)
+        self.form.addRow("", self.both)
         self.form.addRow("", self.feedback)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.apply_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
@@ -60,20 +73,30 @@ class VisionModelDialog(QDialog):
         buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("取消"))
         buttons.accepted.connect(self._apply)
         buttons.rejected.connect(self.reject)
+        if config is not None:
+            reset = buttons.addButton(tr("恢复默认模型"), QDialogButtonBox.ButtonRole.ResetRole)
+            reset.clicked.connect(self.accept)
         self.form.addRow(buttons)
 
         self.model.currentIndexChanged.connect(self._update_apply)
         self.model.editTextChanged.connect(self._update_apply)
-        for field in (self.url, self.key):
-            field.textChanged.connect(self._clear_models)
+        self.url.textEdited.connect(self._clear_remembered_key)
+        self.url.textChanged.connect(self._clear_models)
+        self.key.textChanged.connect(self._clear_models)
+        self.model.setEditText(self.preferred)
         self._clear_models()
 
     def _clear_models(self, *_args) -> None:
-        self.model.setEditable(False)
+        selected = self._model_id()
         self.model.clear()
-        self.model.setEnabled(False)
-        self.apply_button.setEnabled(False)
+        self.model.setEditText(selected)
+        self._update_apply()
         self._message("")
+
+    def _clear_remembered_key(self, *_args) -> None:
+        if self._initial_key and self.key.text() == self._initial_key:
+            self.key.clear()
+        self._initial_key = ""
 
     def _message(self, text: str, *, error: bool = False) -> None:
         self.feedback.setProperty("role", "error" if error else "muted")
@@ -86,15 +109,18 @@ class VisionModelDialog(QDialog):
         if self.future is not None:
             return
         try:
-            address = vision_endpoint(self.url.text())
+            address = model_base_url(self.url.text())
         except ValueError as error:
             self._message(str(error), error=True)
             return
         self._clear_models()
-        for widget in (self.url, self.key, self.reload):
+        self.preferred = self._model_id()
+        for widget in (self.url, self.key, self.reload, self.model):
             widget.setEnabled(False)
         self._message(tr("正在读取模型…"))
-        self.future = self.executor.submit(list_service_models, address, self.key.text())
+        self.future = self.executor.submit(list_service_models, address, self.key.text(),
+                                           modality="image" if self.role == "vision" else "text")
+        self._update_apply()
         self.timer.start()
 
     def _poll_models(self) -> None:
@@ -107,26 +133,39 @@ class VisionModelDialog(QDialog):
         try:
             options = pending.result()
         except (NlpError, OSError, ValueError) as error:
-            self.model.setEditable(True)
-            self.model.lineEdit().setPlaceholderText(tr("输入模型名称"))
             self.model.setEditText(self.preferred)
             self._message(str(error), error=True)
         else:
             for option in options:
                 self.model.addItem(option.name, option.id)
-            self.model.setCurrentIndex(self.model.findData(self.preferred))
+                self.model.setItemData(self.model.count() - 1, option.supports_images, IMAGE_ROLE)
+            current = self.model.findData(self.preferred)
+            self.model.setCurrentIndex(current)
+            if current < 0:
+                self.model.setEditText(self.preferred)
             self._message("")
         self._update_apply()
 
     def _model_id(self) -> str:
-        return self.model.currentText().strip() if self.model.isEditable() else (self.model.currentData() or "")
+        index = self.model.currentIndex()
+        text = self.model.currentText().strip()
+        return self.model.itemData(index) if index >= 0 and text == self.model.itemText(index) else text
+
+    @property
+    def roles(self) -> tuple[str, ...]:
+        return ("delegation", "vision") if self.both.isChecked() else (self.role,)
 
     def _update_apply(self, *_args) -> None:
-        self.apply_button.setEnabled(self.future is None and bool(self._model_id()))
+        self.apply_button.setEnabled(self.future is None and bool(self._model_id()) and bool(self.url.text().strip()))
 
     def _apply(self) -> None:
+        identifier = self._model_id()
+        index = self.model.findData(identifier)
+        if "vision" in self.roles and index >= 0 and self.model.itemData(index, IMAGE_ROLE) is False:
+            self._message(tr("请输入支持图像输入的模型名。"), error=True)
+            return
         try:
-            self.config = vision_config(self.url.text(), self._model_id(), self.key.text())
+            self.config = model_service_config(self.url.text(), identifier, self.key.text())
         except ValueError as error:
             self._message(str(error), error=True)
             return

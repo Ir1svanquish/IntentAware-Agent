@@ -33,6 +33,8 @@ class LlmConfig:
     timeout: float = DEFAULT_TIMEOUT
     max_retries: int = DEFAULT_RETRIES
     temperature: float = 0.0
+    use_json_mode: bool = True
+    requires_key: bool = False
 
     @property
     def endpoint(self) -> str:

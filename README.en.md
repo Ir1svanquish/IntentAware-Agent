@@ -21,7 +21,13 @@ IntentAware is a desktop AI assistant that helps you pick up where you left off.
 - **Pick up where you left off.** The workbench keeps your main task, confirmed progress, next action, and parked questions together. Those records are available after a restart.
 - **See your focus status at a glance.** The draggable Windows indicator stays on top. Green means progress, amber means preparation, and red means a possible detour. Use automatic recognition, manual capture, and configurable idle reminders.
 - **Delegate to the AI assistant.** Submit a side question from the floating indicator for background processing. Show the answer when it is ready or hold it until you click **Reach checkpoint**.
-- **Configure your models.** Delegation uses Codex by default. An image-capable Codex model can also handle screen recognition once you allow screenshot sharing. Screen recognition supports a separate OpenAI-compatible vision service. Delegation can use a separate model and search provider.
+
+## AI assistant and model setup
+
+Screen recognition uses your goal and next step to judge how the visible activity relates to your task. For delegation, the assistant works from the question you submit and can search public sources. Your confirmed progress and parked questions stay available when you reopen the workbench.
+
+- **Share one model.** Delegation uses Codex by default. Choose a model under **Settings → Codex model → Load models**. An image-capable model can also handle screen recognition after you allow screenshot sharing.
+- **Configure them separately.** Use **Settings → Full-display recognition → Configure a compatible vision service** for an OpenAI-compatible vision model. Launch with `--delegator live` to use a separate delegation model and search provider. [Setup guide (Chinese)](docs/GETTING_STARTED.md#接入分类器或委托执行器)
 
 ## Quick start
 
@@ -31,7 +37,7 @@ IntentAware is a desktop AI assistant that helps you pick up where you left off.
 2. Download **IntentAware-Windows-x64.zip** from **Artifacts** at the bottom of the run page and extract the entire ZIP.
 3. Open the `IntentAware` folder and double-click `IntentAware.exe`. The portable build includes its runtime.
 
-Enter your main task and next step, then click **Start focus**. To use Codex, sign in and choose a model under **Settings → Codex model → Load models**. The user guide covers [vision service setup](docs/GETTING_STARTED.md#windows-专注悬浮窗试用) and [separate delegation setup](docs/GETTING_STARTED.md#接入分类器或委托执行器) in Chinese.
+Enter your main task and next step, then click **Start focus**. [Focus mode guide (Chinese)](docs/GETTING_STARTED.md#windows-专注悬浮窗试用)
 
 ### Run from source
 

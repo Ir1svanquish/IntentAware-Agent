@@ -51,7 +51,6 @@ class DemoDelegator:
             )
         request = draft.format_question() if draft.scope or draft.expected_output else tr("问题：{0}", draft.question)
         return DelegationResult(answer=tr(
-            "离线委托演示\n\n{0}\n\n后台处理已完成。本次请求用于演示交付时机。"
-            "联网检索可通过 --delegator live 启用。",
+            "离线委托演示\n\n{0}\n\n后台处理已完成。本次请求用于演示交付时机。",
             request,
         ))

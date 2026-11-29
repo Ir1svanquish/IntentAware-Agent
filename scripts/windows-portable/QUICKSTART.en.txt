@@ -5,11 +5,21 @@ IntentAware · Windows 64-bit portable edition
 3. To move the app, move the entire IntentAware folder. The _internal folder contains its runtime and resources.
 
 Change the language under Settings → Interface language, then restart the app.
+Switch between light and dark under Settings → Appearance. The change applies immediately.
 By default, task data is stored in %LOCALAPPDATA%\IntentAware.
 
+Shared Codex model
+Open Settings → Codex model, select Load models, and choose from your signed-in account. After you allow screenshot sharing, an image-capable choice serves both screen recognition and delegation. Text-only models handle delegation. The app remembers your choice and permission, and you can turn screenshot sharing off in the same section.
+
 Focus indicator preview
-Minimize the workbench to show the always-on-top status pill. Click it to review the latest analysis, edit the task, save a detour, or open delegation.
-Open Focus indicator from the workbench and select a display. For automatic distraction reminders, configure a service under Vision model and start Automatic mode.
+Select Start focus in the workbench to show the always-on-top signal. Automatic is the default. Use the switch beside the button to choose Manual capture. Drag the signal to move it, or click to open details. Use the pencil to edit the main task and the speech bubble to open delegation.
+Choose a display in Focus details. The default capture shortcut is Ctrl+Alt+F8, and you can change it under Settings → Full-display recognition. Green means on task, amber means preparing, and red means possible detour.
+Adjust inactivity alerts and red alert sounds under Settings → Focus alerts.
+For a separate OpenAI-compatible vision service, open Settings → Full-display recognition → Configure a compatible vision service. Open the focus panel to pause sampling temporarily, or select Pause recognition to stop it.
+Use Settings → Capture allowlist to capture only while a listed executable is in the foreground. Enter one per line, such as Code.exe. Captures still include the entire selected display.
+
+Codex delegation
+Use the speech bubble on the focus signal to type and submit a request. Codex runs in the background and can search public sources when needed. Default condition D delivers ready answers when you select Reach checkpoint. Condition I delivers them immediately.
 
 Demo and developer documentation
 https://github.com/Ir1svanquish/IntentAware-Agent

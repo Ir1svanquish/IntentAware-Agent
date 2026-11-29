@@ -37,6 +37,10 @@ _PRIVATE_TITLE = re.compile(
 )
 
 
+class _LastInput(ctypes.Structure):
+    _fields_ = (("size", ctypes.c_uint32), ("tick", ctypes.c_uint32))
+
+
 def _clean_text(value: str, limit: int | None = None) -> str:
     value = "".join(" " if c.isspace() else c for c in value
                     if unicodedata.category(c) not in {"Cc", "Cf", "Cs"} or c.isspace())
@@ -109,6 +113,33 @@ class WindowsForegroundObserver:
             return _clean_text(ntpath.basename(buffer.value), MAX_APP_CHARS)
         finally:
             self._kernel32.CloseHandle(process)
+
+    def foreground_app(self) -> str:
+        """Read only the executable name for the vision capture allowlist."""
+        try:
+            window = self._user32.GetForegroundWindow()
+            process_id = ctypes.c_uint32()
+            if (not window or not self._user32.GetWindowThreadProcessId(window, ctypes.byref(process_id))
+                    or process_id.value in (0, os.getpid())):
+                return ""
+            app = self._app_name(process_id.value)
+            if self._user32.GetForegroundWindow() == window:
+                return app
+        except (OSError, ValueError, AttributeError):
+            pass
+        return ""
+
+    def idle_seconds(self) -> float | None:
+        """Read the elapsed time since input in this Windows session."""
+        info = _LastInput(ctypes.sizeof(_LastInput))
+        get_input = self._user32.GetLastInputInfo
+        get_input.argtypes, get_input.restype = (ctypes.POINTER(_LastInput),), ctypes.c_int32
+        get_tick = self._kernel32.GetTickCount
+        get_tick.argtypes, get_tick.restype = (), ctypes.c_uint32
+        if not get_input(ctypes.byref(info)):
+            return None
+        elapsed = (get_tick() - info.tick) & 0xFFFFFFFF
+        return elapsed / 1000 if elapsed < 0x80000000 else None
 
     def capture(self) -> CaptureResult:
         try:

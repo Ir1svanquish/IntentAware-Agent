@@ -26,6 +26,9 @@ def check_resources(executable: Path) -> None:
         bundle / "QUICKSTART.en.txt",
         runtime / "python311.dll",
         runtime / "PySide6" / "plugins" / "platforms" / "qwindows.dll",
+        runtime / "intentaware" / "ui" / "assets" / "intentaware.ico",
+        runtime / "intentaware" / "ui" / "assets" / "checkmark.svg",
+        runtime / "intentaware" / "ui" / "assets" / "chevron-down.svg",
         *(runtime / path.relative_to(source) for path in prompts),
     ]
     missing = [path.relative_to(bundle).as_posix() for path in expected if not path.is_file()]
@@ -54,7 +57,7 @@ def wait_for_classification(process: subprocess.Popen, database: Path) -> str:
 
 
 @contextmanager
-def run_executable(executable: Path, *args: str):
+def run_executable(executable: Path, *args: str, saved_language: str | None = None):
     windows = Path(os.environ["SystemRoot"])
     system32 = windows / "System32"
     env = {name: value for name, value in os.environ.items()
@@ -63,17 +66,21 @@ def run_executable(executable: Path, *args: str):
 
     with TemporaryDirectory(prefix="intentaware-exe-") as folder:
         env["LOCALAPPDATA"] = folder
+        if saved_language is not None:
+            database = Path(folder) / "IntentAware" / "intentaware.sqlite3"
+            database.parent.mkdir()
+            with closing(sqlite3.connect(database)) as store:
+                store.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+                store.execute("INSERT INTO settings VALUES ('language', ?)", (json.dumps(saved_language),))
+                store.commit()
         command = [str(executable), *args]
-        with subprocess.Popen(command, cwd=folder, env=env) as process:
-            try:
-                yield process, Path(folder)
-            finally:
-                if process.poll() is None:
-                    subprocess.run(
-                        [str(system32 / "taskkill.exe"), "/PID", str(process.pid), "/T", "/F"],
-                        capture_output=True, check=False, timeout=10,
-                    )
-                    process.wait(timeout=10)
+        process = subprocess.Popen(command, cwd=folder, env=env)
+        try:
+            yield process, Path(folder)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=10)
 
 
 def check_demo(executable: Path, locale: str, expected_title: str) -> None:
@@ -86,39 +93,83 @@ def check_demo(executable: Path, locale: str, expected_title: str) -> None:
 
 
 def wait_for_window(user32, process, *titles: str):
+    callback_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumWindows.argtypes = (callback_type, wintypes.LPARAM)
+    match = None
+
+    @callback_type
+    def look_for_title(handle, _):
+        nonlocal match
+        if user32.IsWindowVisible(handle):
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+            if pid.value == process.pid:
+                title = ctypes.create_unicode_buffer(200)
+                user32.GetWindowTextW(handle, title, len(title))
+                if title.value in titles:
+                    match = handle
+                    return False
+        return True
+
     deadline = time.monotonic() + 25.0
     while time.monotonic() < deadline and process.poll() is None:
-        for title in titles:
-            handle = user32.FindWindowW(None, title)
-            if handle and user32.IsWindowVisible(handle):
-                pid = wintypes.DWORD()
-                user32.GetWindowThreadProcessId(handle, ctypes.byref(pid))
-                if pid.value == process.pid:
-                    return handle
+        user32.EnumWindows(look_for_title, 0)
+        if match is not None:
+            return match
         time.sleep(0.2)
     raise RuntimeError(f"Packaged application did not show: {titles!r}")
 
 
-def check_indicator(executable: Path) -> None:
+def check_indicator(executable: Path, locale: str | None = None) -> None:
     user32 = ctypes.WinDLL("user32", use_last_error=True)
-    user32.FindWindowW.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR)
-    user32.FindWindowW.restype = wintypes.HWND
+    user32.GetWindowTextW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
     user32.IsWindowVisible.argtypes = (wintypes.HWND,)
     user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
     user32.ShowWindowAsync.argtypes = (wintypes.HWND, ctypes.c_int)
     user32.GetWindowLongPtrW.argtypes = (wintypes.HWND, ctypes.c_int)
     user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
     user32.GetWindowRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
-    with run_executable(executable) as (process, _):
-        main = wait_for_window(user32, process, "IntentAware · 任务工作台", "IntentAware · Workbench")
+    user32.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+    with run_executable(executable, saved_language=locale) as (process, _):
+        main_titles = ("IntentAware · 任务工作台", "IntentAware · Workbench")
+        indicator_titles = ("专注指示灯", "Focus signal")
+        panel_titles = ("专注悬浮窗", "Focus indicator")
+        locale_index = {"zh": 0, "en": 1}.get(locale)
+        if locale_index is not None:
+            main_titles = (main_titles[locale_index],)
+            indicator_titles = (indicator_titles[locale_index],)
+            panel_titles = (panel_titles[locale_index],)
+        main = wait_for_window(user32, process, *main_titles)
         user32.ShowWindowAsync(main, 6)  # SW_MINIMIZE
-        indicator = wait_for_window(user32, process, "IntentAware Focus Indicator")
+        indicator = wait_for_window(user32, process, *indicator_titles)
         bounds = wintypes.RECT()
         topmost = user32.GetWindowLongPtrW(indicator, -20) & 0x8
         if (not topmost or not user32.GetWindowRect(indicator, ctypes.byref(bounds))
                 or bounds.right - bounds.left >= 500 or bounds.bottom - bounds.top >= 150):
             raise RuntimeError("Focus indicator is not compact and topmost")
-        print("Focus preview: minimizing the packaged app opened a compact, topmost window")
+        width, height = bounds.right - bounds.left, bounds.bottom - bounds.top
+        point = (width // 2) | ((height // 2) << 16)
+        if locale is None:
+            # Drag left inside the client area using the native message path.
+            target = (width // 5) | ((height // 2) << 16)
+            user32.PostMessageW(indicator, 0x0201, 1, point)
+            user32.PostMessageW(indicator, 0x0200, 1, target)  # WM_MOUSEMOVE
+            until = time.monotonic() + 3
+            position = wintypes.RECT()
+            while time.monotonic() < until:
+                if user32.GetWindowRect(indicator, ctypes.byref(position)) and position.left < bounds.left - 15:
+                    break
+                time.sleep(0.05)
+            else:
+                raise RuntimeError("Focus indicator did not move with the pointer")
+            user32.PostMessageW(indicator, 0x0202, 0, point)
+        user32.PostMessageW(indicator, 0x0201, 1, point)  # WM_LBUTTONDOWN
+        user32.PostMessageW(indicator, 0x0202, 0, point)  # WM_LBUTTONUP
+        wait_for_window(user32, process, *panel_titles)
+        user32.PostMessageW(main, 0x0010, 0, 0)  # WM_CLOSE
+        if process.wait(timeout=10) != 0:
+            raise RuntimeError("Focus preview did not exit normally")
+        print(f"{locale or 'default'} focus preview: compact topmost signal, expand and graceful exit")
 
 
 if __name__ == "__main__":
@@ -127,3 +178,5 @@ if __name__ == "__main__":
     check_demo(exe, "zh", "继续开发")
     check_demo(exe, "en", "Continue developing")
     check_indicator(exe)
+    check_indicator(exe, "zh")
+    check_indicator(exe, "en")

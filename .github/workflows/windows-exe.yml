@@ -2,7 +2,7 @@ name: Build Windows portable package
 
 on:
   push:
-    branches: [main]
+    branches: [main, preview/focus-indicator]
   pull_request:
     branches: [main]
     paths:
@@ -39,6 +39,7 @@ jobs:
         run: >-
           python -m PyInstaller --noconfirm --clean --onedir --windowed
           --name IntentAware --contents-directory _internal --collect-data intentaware
+          --icon src/intentaware/ui/assets/intentaware.ico
           --copy-metadata PySide6-Essentials --copy-metadata shiboken6
           scripts/windows_entry.py
 

@@ -1,11 +1,13 @@
 """Start with `python -m intentaware` or the installed `intentaware` command."""
 
 import argparse
+from contextlib import closing
 import sys
 from pathlib import Path
+from sqlite3 import Error as SQLiteError
 
 from intentaware.localization import (
-    DEFAULT_LANGUAGE, LANGUAGE_SETTING, LANGUAGES, set_language, tr,
+    DEFAULT_LANGUAGE, LANGUAGE_SETTING, LANGUAGES, get_language, set_language, tr,
 )
 from intentaware import __version__
 from intentaware.config import default_data_dir
@@ -33,22 +35,29 @@ def main(argv: list[str] | None = None) -> int:
         help=tr("活动分类器：local 使用本地规则（默认），llm 调用 INTENTAWARE_LLM_* 配置的兼容服务"),
     )
     parser.add_argument(
-        "--delegator", choices=("demo", "live"), default="demo",
-        help=tr("后台委托：demo 使用离线示例（默认），live 检索最多两份公开来源并调用 LLM 生成答案"),
+        "--delegator", choices=("demo", "live"),
+        help=tr("后台委托默认使用 Codex。demo 使用离线示例，live 使用独立的检索和模型配置。"),
     )
     args = parser.parse_args(argv)
     if args.vision_preview and sys.platform != "win32":
         parser.error(tr("整屏视觉识别试用需要 Windows。"))
 
     from PySide6.QtCore import QLocale, QLockFile, QSettings
+    from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication, QMessageBox
 
+    if sys.platform == "win32":
+        import ctypes
+
+        set_app_id = ctypes.WinDLL("shell32").SetCurrentProcessExplicitAppUserModelID
+        set_app_id.argtypes = (ctypes.c_wchar_p,)
+        set_app_id("IntentAware.Desktop")
     app = QApplication([sys.argv[0]])
     app.setApplicationName("IntentAware")
     app.setOrganizationName("COMP7607-Group14")
+    app.setWindowIcon(QIcon(str(Path(__file__).parent / "ui" / "assets" / "intentaware.ico")))
     language = args.lang or QSettings().value(LANGUAGE_SETTING, DEFAULT_LANGUAGE, type=str)
     set_language(language)
-    QLocale.setDefault(QLocale("en_US" if language == "en" else "zh_CN"))
 
     data_dir = args.data_dir or (default_data_dir() / "demo" if args.demo else default_data_dir())
     try:
@@ -75,19 +84,28 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     try:
-        return _run_workbench(app, args, data_dir, database)
+        from intentaware.memory.store import SQLiteStore
+
+        with closing(SQLiteStore(database)) as store:
+            set_language(args.lang or store.get_setting(LANGUAGE_SETTING, language))
+            QLocale.setDefault(QLocale("en_US" if get_language() == "en" else "zh_CN"))
+            return _run_workbench(app, args, data_dir, store)
+    except (OSError, RuntimeError, SQLiteError) as exc:
+        QMessageBox.critical(None, tr("无法启动"), tr("无法打开本地数据目录：\n{0}\n\n{1}", data_dir, exc))
+        return 1
     finally:
         lock.unlock()
 
 
-def _run_workbench(app, args: argparse.Namespace, data_dir: Path, database: Path) -> int:
+def _run_workbench(app, args: argparse.Namespace, data_dir: Path, store) -> int:
     from PySide6.QtWidgets import QMessageBox
 
     from intentaware.contracts import Condition
     from intentaware.activity.demo import DemoObserver
     from intentaware.activity.monitor import TaskMonitor
+    from intentaware.codex_cli import load_codex_model
+    from intentaware.delegation.codex import CodexDelegator
     from intentaware.delegation.demo import DemoDelegator
-    from intentaware.memory.store import SQLiteStore
     from intentaware.session import DesktopSession
     from intentaware.ui.window import MainWindow
 
@@ -151,10 +169,12 @@ def _run_workbench(app, args: argparse.Namespace, data_dir: Path, database: Path
             ),
         )
 
-    if args.demo and delegator is None:
-        delegator = DemoDelegator(reference_sample=True)
+    if delegator is None:
+        if args.demo or args.delegator == "demo":
+            delegator = DemoDelegator(reference_sample=args.demo)
+        else:
+            delegator = CodexDelegator(load_codex_model(store).id)
     try:
-        store = SQLiteStore(database)
         session = DesktopSession(
             store, classifier=classifier, delegator=delegator,
             condition=Condition(args.condition), demo_mode=args.demo,
@@ -167,7 +187,8 @@ def _run_workbench(app, args: argparse.Namespace, data_dir: Path, database: Path
     except Exception as exc:
         QMessageBox.critical(None, tr("无法启动"), tr("无法打开本地数据目录：\n{0}\n\n{1}", data_dir, exc))
         return 1
-    window = MainWindow(session, monitor=monitor, demo=args.demo, formulator=formulator)
+    window = MainWindow(session, monitor=monitor, demo=args.demo, formulator=formulator,
+                        vision_mode=args.vision_preview)
     if monitor is not None:
         app.aboutToQuit.connect(monitor.close)
     app.aboutToQuit.connect(session.close)
@@ -176,7 +197,7 @@ def _run_workbench(app, args: argparse.Namespace, data_dir: Path, database: Path
         from intentaware.ui.vision_preview import VisionPreview
 
         preview = VisionPreview(session, window)
-        window.menuBar().addAction(tr("专注悬浮窗"), preview.open_panel)
+        preview.register_hotkey()
         app.aboutToQuit.connect(preview.shutdown)
     return app.exec()
 

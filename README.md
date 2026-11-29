@@ -4,13 +4,15 @@
 
 **HKU COMP7607 · Natural Language Processing · Group 14**
 
-根据前台应用和窗口标题，自动整理当前任务与活动；需要时点击「修正」，继续自己的工作。识别使用本地规则，当前版本不读取页面或文档正文。
+为学习、写作和编程保留主任务、已确认进度和下一步。临时问题可以暂存为支线，也可以交给后台处理，等到合适的检查点再看答案。
+
+本分支是 Windows 专注悬浮窗预览版。便携版默认启动整屏识别模式，支持自动取样、手动截图和置顶信号灯。在 **设置 → Codex 模型** 选择支持图片的型号并授权截图后，视觉识别和后台委托可以共用同一个已登录的 Codex 模型。[操作指南](docs/GETTING_STARTED.md#windows-专注悬浮窗试用)
 
 ## 快速开始
 
 ### Windows 64 位
 
-1. 登录 GitHub，打开 [`main` 的 Windows 构建列表](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml?query=branch%3Amain)，选择最近一次成功的构建。
+1. 登录 GitHub，打开 [`preview/focus-indicator` 的 Windows 构建列表](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml?query=branch%3Apreview%2Ffocus-indicator)，选择最近一次成功的构建。
 2. 在构建页面底部的 **Artifacts** 区域下载 **IntentAware-Windows-x64.zip**。
 3. 全部解压后，打开 `IntentAware` 文件夹，双击 `IntentAware.exe`。无需另装 Python。
 
@@ -57,6 +59,7 @@ python3 -m venv .venv
 | 命令 | 启动后行为 |
 | --- | --- |
 | `python -m intentaware` | 自动识别；上次保存的暂停状态与排除应用设置继续生效 |
+| `python -m intentaware --vision-preview` | Windows 整屏识别和置顶悬浮窗，与便携版默认入口一致 |
 | `python -m intentaware --demo` | 使用明确标注的模拟窗口观察，默认保存到独立的 `demo` 数据子目录 |
 | `python -m intentaware --manual` | 以手动模式启动，自动识别暂停；可在界面重新开启 |
 
@@ -69,7 +72,7 @@ python3 -m venv .venv
 - 暂停、恢复和排除应用可在界面操作，相关设置保存在本地。标题信息不足时保留不确定状态，等待人工修正。
 - 目标、已确认进度和偏离记录写入本地 SQLite。重新打开应用后，可以继续当前目标。
 - G/P/I/D 功能开关，后台委托、立即或延迟展示、提前查看和取消，以及当前实验轮次事件的 JSONL 导出。委托任务随本次应用会话结束。
-- 默认以本地规则分类，委托使用离线演示。可通过 `--classifier llm` 启用[模型分类](docs/GETTING_STARTED.md#llm-分类可选)，通过 `--delegator live` 启用[公开来源委托](src/intentaware/delegation/README.md)。
+- 窗口标题分类默认使用本地规则。日常委托可在设置中接入 Codex，`--demo` 使用离线示例，`--delegator live` 可接入[独立的公开搜索与模型配置](src/intentaware/delegation/README.md)。
 
 ### 桌面界面
 

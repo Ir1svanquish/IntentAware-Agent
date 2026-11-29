@@ -23,7 +23,10 @@ PATHS = {
 }
 
 
-def icon(name: str, color: str = "#606B80", size: int = 20) -> QIcon:
+ICON_COLOR = "#657F72"
+
+
+def icon(name: str, color: str = ICON_COLOR, size: int = 20) -> QIcon:
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" '
         f'fill="none" stroke="{color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'

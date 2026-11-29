@@ -12,7 +12,7 @@ import re
 from intentaware.localization import english, tr
 from intentaware.activity.models import ActivitySnapshot, TaskSuggestion
 from intentaware.activity.observer import MAX_APP_CHARS, MAX_TITLE_CHARS, is_private_snapshot
-from intentaware.contracts import ActivityContext, ActivityLabel, Classification
+from intentaware.contracts import ActivityContext, ActivityLabel, Classification, Goal
 from intentaware.nlp.demo import DemoClassifier
 from intentaware.nlp.text import topic_tokens
 
@@ -129,6 +129,25 @@ def _related(goal_text: str, details: _WindowDetails) -> bool:
     if details.filename and len(details.filename) >= 4 and details.filename.casefold() in goal_text.casefold():
         return True
     return bool(topic_tokens(goal_text) & topic_tokens(f"{details.subject} {details.filename}"))
+
+
+def classify_matching_foreground(snapshot: ActivitySnapshot, goal: Goal) -> Classification | None:
+    """Use local results only when a specific file or project matches the goal."""
+    if is_private_snapshot(snapshot):
+        return None
+    details = _details(snapshot)
+    if details.category not in {"开发", "写作", "阅读"} or details.confidence == "low":
+        return None
+    goal_text = f"{goal.title} {goal.next_step}".casefold()
+    subject = details.subject.casefold()
+    tokens = topic_tokens(subject) & topic_tokens(goal_text)
+    exact_name = len(subject) >= 5 and len(topic_tokens(subject)) > 0 and subject in goal_text
+    exact_file = len(details.filename) >= 6 and details.filename.casefold() in goal_text
+    if not (exact_name or exact_file or len(tokens) >= 3):
+        return None
+    suggestion = LocalTaskRecognizer().infer(snapshot)
+    answer = LocalActivityClassifier().classify(ActivityContext(goal, suggestion.activity))
+    return answer if answer.label in {ActivityLabel.DIRECT_PROGRESS, ActivityLabel.NECESSARY_PREPARATION} else None
 
 
 class LocalActivityClassifier:

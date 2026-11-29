@@ -6,13 +6,15 @@ Language: [Chinese](README.md) | **English**
 
 **HKU COMP7607 · Natural Language Processing · Group 14**
 
-A desktop task workbench that uses the foreground application and window title to infer your current task and activity. Review the result and correct it when needed. Recognition runs locally and does not read page or document contents.
+A desktop workbench for keeping your main task, confirmed progress, and next action in view. Park a side question or delegate it in the background and bring the answer back at a checkpoint.
+
+This branch contains the Windows focus indicator preview. The portable build opens the full-display preview with automatic sampling, manual capture, and an always-on-top signal. In **Settings → Codex model**, choose an image-capable model and allow screenshots to share your signed-in Codex model between visual recognition and delegation. [Operation guide (Chinese)](docs/GETTING_STARTED.md#windows-专注悬浮窗试用)
 
 ## Quick start
 
 ### Windows 64-bit
 
-1. Sign in to GitHub, open the [Windows builds for `main`](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml?query=branch%3Amain), and select the latest successful run.
+1. Sign in to GitHub, open the [Windows builds for `preview/focus-indicator`](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml?query=branch%3Apreview%2Ffocus-indicator), and select the latest successful run.
 2. Download **IntentAware-Windows-x64.zip** from **Artifacts** at the bottom of the build page.
 3. Extract the entire ZIP, open the `IntentAware` folder, and double-click `IntentAware.exe`. No separate Python installation is required.
 
@@ -57,6 +59,7 @@ After launching, switch to VS Code, Word, or a browser window with a descriptive
 | Command | Behavior |
 | --- | --- |
 | `python -m intentaware` | Automatic recognition; saved pause and excluded-app settings remain in effect |
+| `python -m intentaware --vision-preview` | Windows full-display recognition and focus indicator, matching the portable entry point |
 | `python -m intentaware --demo` | Clearly labeled simulated observations; defaults to a separate `demo` data subdirectory |
 | `python -m intentaware --manual` | Starts with recognition paused; it can be enabled from the UI |
 
@@ -69,7 +72,7 @@ Use the virtual-environment Python path shown above, or activate the environment
 - Pause, resume, and application exclusions, with settings stored locally. Low-information titles remain uncertain and require correction.
 - SQLite storage for the current goal, confirmed progress, and detours. Those records are available after restarting the app.
 - G/P/I/D feature gates, background delegation with immediate or deferred delivery, early viewing, cancellation, and JSONL export for the current run. Delegation jobs live for the current app session.
-- Classification uses local rules and delegation uses an offline demo by default. Use `--classifier llm` for [model-based classification setup (Chinese)](docs/GETTING_STARTED.md#llm-分类可选) and `--delegator live` for [public-source delegation setup (Chinese)](src/intentaware/delegation/README.md).
+- Window-title classification defaults to local rules. Configure Codex for everyday delegation in Settings, use `--demo` for offline examples, or use `--delegator live` for a [separately configured public search and model (Chinese)](src/intentaware/delegation/README.md).
 
 ### Desktop preview
 

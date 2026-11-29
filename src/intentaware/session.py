@@ -51,7 +51,7 @@ class DesktopSession:
                 self.goal_inference_key = task_title_key(self.goal.title)
         self.jobs: list[DelegationJob] = []
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="intentaware")
-        self._pending: dict[str, tuple[Future, Event]] = {}
+        self._pending: dict[str, tuple[Future, Event, dict]] = {}
         # Serial requests keep classifier metrics tied to the current result.
         self._analysis_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="classification")
         self._analysis_future: Future | None = None
@@ -334,10 +334,11 @@ class DesktopSession:
             raise ValueError(tr("请输入需要委托的问题。"))
         job = DelegationJob(goal_id=goal.id, question=question.strip(), condition=self.condition)
         cancel = Event()
-        self._event("delegation_submitted", job)
+        provider_details = self._delegator_details()
+        self._event("delegation_submitted", job, provider_details)
         future = self._executor.submit(run_delegation, self.delegator, job.question, cancel)
         self.jobs.append(job)
-        self._pending[job.id] = (future, cancel)
+        self._pending[job.id] = (future, cancel, provider_details)
         return job
 
     def poll(self) -> bool:
@@ -358,7 +359,7 @@ class DesktopSession:
             self._analysis_future = None
             self._analysis_activity = None
             changed = True
-        for job_id, (future, cancel) in list(self._pending.items()):
+        for job_id, (future, cancel, provider_details) in list(self._pending.items()):
             if not future.done():
                 continue
             job = self._find_job(job_id)
@@ -396,7 +397,7 @@ class DesktopSession:
             completed_at = utc_now()
             immediate = job.condition == Condition.I
             completed_details = {"sources_count": len(result.sources)}
-            completed_details.update(self._delegator_details())
+            completed_details.update(provider_details)
             completed_details.update(metrics)
             with self.store.transaction():
                 self._event("delegation_completed", job, completed_details)
@@ -459,7 +460,7 @@ class DesktopSession:
         self._event("delegation_cancelled", job)
         pending = self._pending.pop(job_id, None)
         if pending:
-            future, cancel = pending
+            future, cancel, _provider_details = pending
             cancel.set()
             future.cancel()
         job.status = JobStatus.CANCELLED
@@ -483,7 +484,7 @@ class DesktopSession:
             if self._analysis_future is not None:
                 self._analysis_future.cancel()
                 self._analysis_future = None
-            for future, cancel in self._pending.values():
+            for future, cancel, _provider_details in self._pending.values():
                 cancel.set()
                 future.cancel()
             self._pending.clear()

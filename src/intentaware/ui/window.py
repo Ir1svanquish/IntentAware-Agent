@@ -2,31 +2,39 @@
 
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import replace
 from datetime import datetime
 from html import escape
 import re
 from sqlite3 import Error as SQLiteError
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QSettings, QSignalBlocker, QSize, Qt, QTimer
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QCloseEvent, QColor, QKeySequence
 from PySide6.QtWidgets import (
-    QButtonGroup, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QKeySequenceEdit,
+    QLabel, QLineEdit, QMessageBox,
     QListWidget, QListWidgetItem, QMainWindow, QPlainTextEdit, QPushButton,
     QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from intentaware.localization import DEFAULT_LANGUAGE, LANGUAGE_SETTING, get_language, tr
+from intentaware.localization import LANGUAGE_SETTING, get_language, tr
+from intentaware.activity.vision import (
+    ALERT_MINUTE_OPTIONS, ALERT_SETTING, VISION_ALLOWED_APPS, VisualAssessment, alert_preferences, vision_app_key,
+)
+from intentaware.activity.vision_catalog import ModelChoice, list_codex_delegation_models
+from intentaware.codex_cli import CodexModel, load_codex_model
 from intentaware.contracts import ActivityLabel, Condition, DelegationJob, JobStatus
 from intentaware.delegation import (
     DelegationDraft, DelegationError, LiveDelegator, LlmRequestFormulator, LocalRequestFormulator,
 )
+from intentaware.delegation.codex import CodexDelegator
 from intentaware.delegation.demo import DEMO_QUESTION
 from intentaware.memory.resume import recovery_key, recovery_text
 from intentaware.nlp import LlmActivityClassifier, NlpError
 
-from .icons import icon
-from .theme import apply_theme
+from .icons import ICON_COLOR, icon
+from .theme import APPEARANCE_SETTING, apply_application_appearance, apply_theme
 
 if TYPE_CHECKING:
     from intentaware.activity.monitor import TaskMonitor
@@ -75,13 +83,14 @@ EVENT_NAMES = {
 }
 UI_ERRORS = (ValueError, RuntimeError, SQLiteError, OSError, DelegationError, NlpError)
 ROW_ID = Qt.ItemDataRole.UserRole
+CODEX_IMAGE_ROLE = int(Qt.ItemDataRole.UserRole) + 1
 WORKBENCH, DETOURS, DELEGATION, EXPERIMENTS, SETTINGS = range(5)
 PAGES = (
-    ("工作台", "留住主任务，接着往下做。", "workspace"),
-    ("支线与恢复", "把临时想法放在这里，随时接回主任务。", "detours"),
-    ("委托", "把一个问题交给后台，继续手头的工作。", "delegation"),
-    ("实验与记录", "切换实验条件，查看并导出本次运行。", "experiment"),
-    ("设置", "选择语言，管理自动识别和应用排除。", "settings"),
+    ("工作台", "workspace"),
+    ("支线与恢复", "detours"),
+    ("委托", "delegation"),
+    ("实验与记录", "experiment"),
+    ("设置", "settings"),
 )
 
 
@@ -112,7 +121,7 @@ def _button(text: str, on_click: Callable[[], None] | None = None, *, primary: b
     button.setProperty("quiet", quiet)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     if glyph:
-        button.setIcon(icon(glyph, "#FFFFFF" if primary else "#606B80", 16))
+        button.setIcon(icon(glyph, "#FFFFFF" if primary else ICON_COLOR, 16))
         button.setIconSize(QSize(16, 16))
     if on_click is not None:
         button.clicked.connect(on_click)
@@ -172,14 +181,36 @@ def _sync_rows(widget: QListWidget, rows: list[tuple[str, str]], select: str | N
 
 
 class MainWindow(QMainWindow):
+    vision_panel_requested = Signal()
+    vision_allowlist_changed = Signal(list)
+    vision_mode_changed = Signal(int)
+    vision_start_requested = Signal()
+    capture_shortcut_requested = Signal(str)
+    vision_alert_settings_changed = Signal(int, bool)
+    vision_service_requested = Signal()
+    codex_model_changed = Signal(bool)
+    appearance_changed = Signal(str)
+
     def __init__(self, session: "DesktopSession", monitor: "TaskMonitor | None" = None,
-                 demo: bool = False, formulator=None) -> None:
+                 demo: bool = False, formulator=None, *, vision_mode: bool = False) -> None:
         super().__init__()
         self.session = session
         self.monitor = monitor
         self.demo = demo
+        self.vision_mode = vision_mode
+        self.appearance = "dark" if session.store.get_setting(APPEARANCE_SETTING) == "dark" else "light"
+        self._visual_result: tuple[tuple[str, str, str], VisualAssessment] | None = None
         self._uses_llm = isinstance(session.classifier, LlmActivityClassifier)
         self._uses_live_delegator = isinstance(session.delegator, LiveDelegator)
+        self._uses_codex_delegator = isinstance(session.delegator, CodexDelegator)
+        self.codex_model = load_codex_model(session.store)
+        if self._uses_codex_delegator and not self.codex_model.id:
+            self.codex_model = CodexModel(session.delegator.model)
+        self._codex_catalog_executor = (
+            ThreadPoolExecutor(max_workers=1, thread_name_prefix="codex-catalog")
+            if self._uses_codex_delegator or vision_mode else None
+        )
+        self._codex_catalog_future: Future[list[ModelChoice]] | None = None
         self.formulator = (
             formulator if formulator is not None
             else LocalRequestFormulator(offline_demo=not self._uses_live_delegator)
@@ -205,7 +236,8 @@ class MainWindow(QMainWindow):
         self.resize(1160, 800)
         self.setMinimumSize(900, 650)
         self._build()
-        apply_theme(self)
+        apply_application_appearance(self.appearance)
+        apply_theme(self, self.appearance)
         self._load_goal()
         self._refresh()
         self._show_page(WORKBENCH)
@@ -213,6 +245,8 @@ class MainWindow(QMainWindow):
         self._timer = QTimer(self, interval=100)
         self._timer.timeout.connect(self._poll)
         self._timer.start()
+        if self.vision_mode and self.codex_model.id and self.codex_model.supports_images is None:
+            self._load_codex_models()
 
     def _build(self) -> None:
         root = QWidget()
@@ -233,20 +267,16 @@ class MainWindow(QMainWindow):
         header_row = QHBoxLayout(header)
         header_row.setContentsMargins(28, 25, 28, 22)
         header_row.setSpacing(12)
-        titles = QVBoxLayout()
-        titles.setSpacing(5)
         self.page_title = _label()
         self.page_title.setObjectName("pageTitle")
-        self.page_subtitle = _label(wrap=True)
-        self.page_subtitle.setObjectName("pageSubtitle")
-        titles.addWidget(self.page_title)
-        titles.addWidget(self.page_subtitle)
-        header_row.addLayout(titles, 1)
+        header_row.addWidget(self.page_title, 1)
         self.monitor_status = _label(role="badge")
         self.monitor_status.setAccessibleName(tr("自动识别状态"))
         self.pause_button = _button(tr("暂停识别"), self._toggle_monitor, glyph="pause")
         header_row.addWidget(self.monitor_status, alignment=Qt.AlignmentFlag.AlignVCenter)
         header_row.addWidget(self.pause_button, alignment=Qt.AlignmentFlag.AlignVCenter)
+        if self.vision_mode:
+            header_row.addLayout(self._build_focus_actions())
         content.addWidget(header)
 
         self.pages = QStackedWidget()
@@ -271,6 +301,48 @@ class MainWindow(QMainWindow):
         footer_row.addWidget(self.status_label)
         content.addWidget(footer)
 
+    def _build_focus_actions(self) -> QVBoxLayout:
+        switch = QFrame(objectName="recognitionModeSwitch")
+        switch.setAccessibleName(tr("识别模式"))
+        segments = QHBoxLayout(switch)
+        segments.setContentsMargins(3, 3, 3, 3)
+        segments.setSpacing(2)
+        self.vision_mode_buttons = QButtonGroup(switch)
+        for index, caption, description in ((1, "自动", "自动模式"), (0, "手动", "手动截图")):
+            button = _button(tr(caption))
+            button.setCheckable(True)
+            button.setAccessibleName(tr(description))
+            button.setToolTip(tr(description))
+            self.vision_mode_buttons.addButton(button, index)
+            segments.addWidget(button, 1)
+        self.vision_mode_buttons.button(1).setChecked(True)
+        self.vision_mode_buttons.idToggled.connect(self._focus_mode_toggled)
+
+        self.start_focus_button = _button(tr("开始专注"), self.vision_start_requested.emit,
+                                          primary=True, glyph="play")
+        self.start_focus_button.setObjectName("startFocus")
+        glow = QGraphicsDropShadowEffect(self.start_focus_button)
+        glow.setColor(QColor(61, 219, 158, 145))
+        glow.setBlurRadius(28)
+        glow.setOffset(0, 0)
+        self.start_focus_button.setGraphicsEffect(glow)
+
+        actions = QHBoxLayout()
+        actions.setSpacing(12)
+        actions.addWidget(switch, alignment=Qt.AlignmentFlag.AlignVCenter)
+        actions.addWidget(self.start_focus_button, alignment=Qt.AlignmentFlag.AlignVCenter)
+        column = QVBoxLayout()
+        column.setSpacing(4)
+        column.addLayout(actions)
+        self.manual_shortcut_hint = _label(role="shortcut")
+        self.manual_shortcut_hint.hide()
+        column.addWidget(self.manual_shortcut_hint)
+        return column
+
+    def _focus_mode_toggled(self, index: int, checked: bool) -> None:
+        if checked:
+            self.vision_mode_changed.emit(index)
+
     def _build_sidebar(self) -> QFrame:
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
@@ -282,7 +354,10 @@ class MainWindow(QMainWindow):
         brand_row.setContentsMargins(8, 0, 0, 0)
         brand_row.setSpacing(9)
         mark = _label()
-        mark.setPixmap(icon("workspace", "#CCD4FF", 24).pixmap(24, 24))
+        brand_icon = self.windowIcon()
+        if brand_icon.isNull():
+            brand_icon = icon("workspace", "#BED3C7", 24)
+        mark.setPixmap(brand_icon.pixmap(QSize(24, 24), self.devicePixelRatioF()))
         mark.setFixedSize(24, 24)
         brand = _label("IntentAware")
         brand.setObjectName("brand")
@@ -290,22 +365,19 @@ class MainWindow(QMainWindow):
         brand_row.addWidget(brand)
         brand_row.addStretch()
         layout.addLayout(brand_row)
-        caption = _label(tr("    让注意力回到眼前的任务"))
-        caption.setObjectName("brandCaption")
-        layout.addWidget(caption)
-        layout.addSpacing(38)
+        layout.addSpacing(28)
         section = _label(tr("    工作空间"))
         section.setObjectName("sidebarSection")
         layout.addWidget(section)
         layout.addSpacing(5)
         self.nav_group = QButtonGroup(self)
         self.nav_buttons = []
-        for index, (title, _, glyph) in enumerate(PAGES):
+        for index, (title, glyph) in enumerate(PAGES):
             title = tr(title)
             button = QPushButton("  " + title.replace("&", "&&"))
             button.setProperty("nav", True)
             button.setCheckable(True)
-            button.setIcon(icon(glyph, "#C8D1E3", 19))
+            button.setIcon(icon(glyph, "#BED3C7", 19))
             button.setIconSize(QSize(19, 19))
             button.setAccessibleName(title)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -322,21 +394,6 @@ class MainWindow(QMainWindow):
         (self.workbench_nav, self.detours_nav, self.delegation_nav,
          self.experiment_nav, self.settings_nav) = self.nav_buttons
         layout.addStretch()
-        layout.addSpacing(24)
-        mode_row = QHBoxLayout()
-        mode_row.setContentsMargins(8, 0, 0, 0)
-        mode_row.setSpacing(8)
-        shield = _label()
-        shield.setPixmap(icon("shield", "#AFC4D2", 18).pixmap(18, 18))
-        mode = _label(tr("演示模式") if self.demo else (tr("LLM 分类模式") if self._uses_llm else tr("本地工作空间")))
-        mode.setObjectName("sidebarMode")
-        mode_row.addWidget(shield)
-        mode_row.addWidget(mode)
-        mode_row.addStretch()
-        layout.addLayout(mode_row)
-        note = _label(tr("    活动文本发送到模型端点") if self._uses_llm else tr("    窗口标题在本机处理"))
-        note.setObjectName("sidebarFootnote")
-        layout.addWidget(note)
         return sidebar
 
     @staticmethod
@@ -571,11 +628,9 @@ class MainWindow(QMainWindow):
         heading = QHBoxLayout()
         heading.addWidget(_label(tr("交给后台的问题"), "heading"))
         heading.addStretch()
-        self.delegation_badge = _label(
-            tr("公开检索 · LLM") if self._uses_live_delegator else tr("离线演示"),
-            "badge",
-        )
-        if self._uses_live_delegator:
+        provider_name = tr("公开检索 · LLM") if self._uses_live_delegator else tr("离线演示")
+        self.delegation_badge = _label("Codex" if self._uses_codex_delegator else provider_name, "badge")
+        if self._uses_live_delegator or self._uses_codex_delegator:
             self.delegation_badge.setProperty("tone", "accent")
         heading.addWidget(self.delegation_badge)
         delegation.addLayout(heading)
@@ -586,7 +641,15 @@ class MainWindow(QMainWindow):
             "muted",
             wrap=True,
         )
-        delegation.addWidget(self.delegation_mode_hint)
+        if self._uses_codex_delegator:
+            setup = QHBoxLayout()
+            setup.addWidget(self.delegation_mode_hint, 1)
+            self.configure_codex_button = _button(tr("选择 Codex 模型"), self._show_codex_settings)
+            setup.addWidget(self.configure_codex_button)
+            delegation.addLayout(setup)
+            self._update_codex_delegation()
+        else:
+            delegation.addWidget(self.delegation_mode_hint)
         if self._draft_executor is not None:
             delegation.addWidget(_label(
                 tr("点击「用模型整理」或按回车会向配置的模型发送输入的问题。补充澄清时也会发送所填内容。"),
@@ -600,6 +663,7 @@ class MainWindow(QMainWindow):
         self.formulate_button = _button(
             tr("用模型整理") if self._draft_executor is not None else tr("整理请求"), self._formulate
         )
+        self.formulate_button.setVisible(not self._uses_codex_delegator)
         controls.addWidget(self.formulate_button)
         self.submit_button = _button(tr("提交委托"), self._submit, primary=True)
         self.submit_button.setVisible(not self._uses_live_delegator)
@@ -653,6 +717,8 @@ class MainWindow(QMainWindow):
         self.job_list = QListWidget()
         self.job_list.setAccessibleName(tr("委托列表"))
         self.job_list.setFixedHeight(112)
+        self.job_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.job_list.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.job_list.currentItemChanged.connect(self._refresh_job_result)
         delegation.addWidget(self.job_list)
         self.job_empty = _label(tr("还没有委托。提交一个问题后，可以继续在其他页面工作。"), "muted", wrap=True)
@@ -662,7 +728,6 @@ class MainWindow(QMainWindow):
         self.job_result = QPlainTextEdit(readOnly=True, placeholderText=tr("选择一项委托查看状态，已交付的答案会显示在这里。"))
         self.job_result.setAccessibleName(tr("委托结果"))
         self.job_result.setMinimumHeight(136)
-        result.addWidget(self.job_result)
         actions = QHBoxLayout()
         self.checkpoint_label_input = QLineEdit(placeholderText=tr("可选节点说明，例如：写完本段"))
         self.checkpoint_label_input.setAccessibleName(tr("检查点说明"))
@@ -674,6 +739,7 @@ class MainWindow(QMainWindow):
         actions.addWidget(self.reveal_button)
         actions.addWidget(self.cancel_button)
         result.addLayout(actions)
+        result.addWidget(self.job_result)
         layout.addWidget(panel)
         layout.addStretch()
         return page
@@ -716,17 +782,29 @@ class MainWindow(QMainWindow):
 
     def _build_settings(self) -> QWidget:
         page, layout = self._page()
+        if self._codex_catalog_executor is not None:
+            self._build_codex_settings(layout)
         panel, language = _card(tr("语言"))
         self.language_combo = QComboBox()
-        self.language_combo.addItem(tr("简体中文"), "zh")
+        self.language_combo.addItem("简体中文", "zh")
         self.language_combo.addItem("English", "en")
-        saved_language = QSettings().value(LANGUAGE_SETTING, DEFAULT_LANGUAGE, type=str)
-        self.language_combo.setCurrentIndex(max(0, self.language_combo.findData(saved_language)))
+        self.language_combo.setCurrentIndex(self.language_combo.findData(get_language()))
         self.language_combo.activated.connect(self._save_language)
         _field(language, tr("界面语言"), self.language_combo)
         self.language_status = _label(tr("界面和反馈将在重启后切换语言。"), "muted", wrap=True)
         language.addWidget(self.language_status)
         layout.addWidget(panel)
+        panel, appearance = _card(tr("外观"))
+        self.appearance_combo = QComboBox()
+        self.appearance_combo.addItem(tr("浅色"), "light")
+        self.appearance_combo.addItem(tr("深色"), "dark")
+        self.appearance_combo.setCurrentIndex(self.appearance_combo.findData(self.appearance))
+        self.appearance_combo.currentIndexChanged.connect(self._save_appearance)
+        _field(appearance, tr("界面主题"), self.appearance_combo)
+        layout.addWidget(panel)
+        if self.vision_mode:
+            self._build_vision_settings(layout)
+            return page
         panel, monitor = _card(tr("自动任务识别"))
         if self._uses_llm:
             hint = (tr("活动分类会将主任务、下一步、已确认进度、活动来源和当前活动发送到已配置的模型端点。当前活动可能包含前台应用名和窗口标题。主任务可随时修正。"))
@@ -762,20 +840,240 @@ class MainWindow(QMainWindow):
         layout.addStretch()
         return page
 
+    def _build_codex_settings(self, layout) -> None:
+        panel, controls = _card(tr("Codex 模型"))
+        row = QHBoxLayout()
+        self.codex_model_combo = QComboBox()
+        self.codex_model_combo.setAccessibleName(tr("Codex 模型"))
+        self.codex_model_combo.setPlaceholderText(tr("选择模型"))
+        self.codex_model_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        if self.codex_model.id:
+            model = self.codex_model
+            self._add_codex_option(model.id, model.id, model.supports_images)
+            self.codex_model_combo.setCurrentIndex(0)
+        self.codex_model_combo.setEnabled(False)
+        self.codex_model_combo.activated.connect(self._save_codex_model)
+        row.addWidget(self.codex_model_combo, 1)
+        self.codex_reload_button = _button(tr("读取模型"), self._load_codex_models)
+        row.addWidget(self.codex_reload_button)
+        controls.addLayout(row)
+        if self.vision_mode:
+            self.codex_vision_checkbox = QCheckBox(tr("允许向 Codex 发送截图和任务信息"))
+            self._sync_codex_vision_checkbox()
+            self.codex_vision_checkbox.clicked.connect(self._change_codex_vision_permission)
+            controls.addWidget(self.codex_vision_checkbox)
+        layout.addWidget(panel)
+
+    def _add_codex_option(self, name: str, identifier: str, supports_images: bool | None) -> None:
+        if self.vision_mode and supports_images is not None:
+            name = tr("{0} · 支持图片", name) if supports_images else tr("{0} · 仅文本", name)
+        index = self.codex_model_combo.count()
+        self.codex_model_combo.addItem(name, identifier)
+        self.codex_model_combo.setItemData(index, supports_images, CODEX_IMAGE_ROLE)
+
+    def _show_codex_settings(self) -> None:
+        self._show_page(SETTINGS)
+        self.pages.widget(SETTINGS).ensureWidgetVisible(self.codex_model_combo)
+        if not self.codex_model_combo.isEnabled():
+            self._load_codex_models()
+
+    def _load_codex_models(self) -> None:
+        if self._codex_catalog_future is not None:
+            return
+        self.codex_reload_button.setEnabled(False)
+        self.codex_reload_button.setText(tr("正在读取模型…"))
+        self._codex_catalog_future = self._codex_catalog_executor.submit(list_codex_delegation_models)
+
+    def _poll_codex_models(self) -> None:
+        if self._codex_catalog_future is None or not self._codex_catalog_future.done():
+            return
+        future, self._codex_catalog_future = self._codex_catalog_future, None
+        self.codex_reload_button.setEnabled(True)
+        self.codex_reload_button.setText(tr("读取模型"))
+        options = future.result()
+        with QSignalBlocker(self.codex_model_combo):
+            self.codex_model_combo.clear()
+            for option in options:
+                self._add_codex_option(option.name, option.id, option.supports_images)
+            current = self.codex_model_combo.findData(self.codex_model.id)
+            self.codex_model_combo.setCurrentIndex(current)
+        self.codex_model_combo.setEnabled(True)
+        if self.codex_model.id and current == -1:
+            self._status(tr("已保存的 Codex 模型未出现在列表中，请重新选择。"), error=True)
+            return
+        if current >= 0:
+            supports_images = self.codex_model_combo.itemData(current, CODEX_IMAGE_ROLE)
+            self._apply_codex_model(replace(self.codex_model, supports_images=supports_images))
+        self._status()
+
+    def _save_codex_model(self, index: int) -> None:
+        identifier = self.codex_model_combo.itemData(index)
+        if not identifier:
+            return
+
+        def save() -> str:
+            images = self.codex_model_combo.itemData(index, CODEX_IMAGE_ROLE)
+            allowed = self.codex_model.vision_allowed
+            if self.vision_mode and images and not allowed:
+                allowed = self._confirm_codex_vision()
+            self._apply_codex_model(CodexModel(identifier, images, allowed), prefer_codex=bool(images and allowed))
+            return tr("已保存 Codex 模型。")
+
+        if not self._perform(save):
+            with QSignalBlocker(self.codex_model_combo):
+                self.codex_model_combo.setCurrentIndex(self.codex_model_combo.findData(self.codex_model.id))
+
+    def _apply_codex_model(self, model: CodexModel, *, prefer_codex: bool = False) -> None:
+        if model != self.codex_model:
+            model.save(self.session.store)
+            self.codex_model = model
+        if self._uses_codex_delegator and self.session.delegator.model != model.id:
+            self.session.delegator = CodexDelegator(model.id)
+            self._update_codex_delegation()
+        if self.vision_mode:
+            self._sync_codex_vision_checkbox()
+            self.codex_model_changed.emit(prefer_codex)
+
+    def _sync_codex_vision_checkbox(self) -> None:
+        with QSignalBlocker(self.codex_vision_checkbox):
+            self.codex_vision_checkbox.setChecked(self.codex_model.vision_allowed)
+            self.codex_vision_checkbox.setEnabled(bool(self.codex_model.supports_images or self.codex_model.vision_allowed))
+
+    def _confirm_codex_vision(self) -> bool:
+        answer = QMessageBox.question(
+            self.codex_model_combo.window(), tr("允许视觉分析"),
+            tr("启用后，所选显示器的截图和主任务将发送给 Codex。自动和手动识别均适用。是否允许？"),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
+    def _change_codex_vision_permission(self, allowed: bool) -> None:
+        if allowed and not self._confirm_codex_vision():
+            self._sync_codex_vision_checkbox()
+            return
+        if not self._perform(lambda: self._apply_codex_model(
+            replace(self.codex_model, vision_allowed=allowed), prefer_codex=allowed,
+        )):
+            self._sync_codex_vision_checkbox()
+
+    def _update_codex_delegation(self) -> None:
+        model = self.session.delegator.model
+        self.configure_codex_button.setVisible(not model)
+        self.delegation_mode_hint.setText(tr("提交时只发送你输入的委托内容。") if model else
+                                          tr("请先在设置中选择 Codex 模型。"))
+        self.delegation_mode_hint.setProperty("role", "muted" if model else "error")
+        self.delegation_mode_hint.style().unpolish(self.delegation_mode_hint)
+        self.delegation_mode_hint.style().polish(self.delegation_mode_hint)
+
+    def _build_vision_settings(self, layout) -> None:
+        panel, vision = _card(tr("整屏视觉识别"))
+        providers = QHBoxLayout()
+        providers.addWidget(_button(tr("打开专注悬浮窗"), self.vision_panel_requested.emit))
+        providers.addWidget(_button(tr("配置兼容视觉服务"), self.vision_service_requested.emit))
+        providers.addStretch()
+        vision.addLayout(providers)
+        shortcut_row = QHBoxLayout()
+        self.capture_shortcut_input = QKeySequenceEdit()
+        self.capture_shortcut_input.setMaximumSequenceLength(1)
+        self.capture_shortcut_input.setAccessibleName(tr("截图快捷键"))
+        shortcut_row.addWidget(self.capture_shortcut_input, 1)
+        save_shortcut = _button(tr("保存快捷键"), self._request_capture_shortcut)
+        shortcut_row.addWidget(save_shortcut)
+        vision.addWidget(_label(tr("截图快捷键"), "field"))
+        vision.addLayout(shortcut_row)
+        layout.addWidget(panel)
+
+        panel, alerts = _card(tr("专注提醒"))
+        minutes, sound = alert_preferences(self.session.store.get_setting(ALERT_SETTING))
+        self.idle_minutes_combo = QComboBox()
+        for value in ALERT_MINUTE_OPTIONS:
+            self.idle_minutes_combo.addItem(tr("{0} 分钟", value) if value else tr("关闭"), value)
+        self.idle_minutes_combo.setCurrentIndex(self.idle_minutes_combo.findData(minutes))
+        _field(alerts, tr("无操作提醒"), self.idle_minutes_combo)
+        self.alert_sound_checkbox = QCheckBox(tr("红灯提示音"))
+        self.alert_sound_checkbox.setObjectName("alertSound")
+        self.alert_sound_checkbox.setChecked(sound)
+        alerts.addWidget(self.alert_sound_checkbox)
+        self.idle_minutes_combo.currentIndexChanged.connect(self._save_vision_alert_settings)
+        self.alert_sound_checkbox.toggled.connect(self._save_vision_alert_settings)
+        layout.addWidget(panel)
+
+        panel, allowlist = _card(tr("识别白名单"))
+        hint = tr("每行填写一个前台程序名，如 Code.exe 或 firefox.exe。留空时不限制。")
+        allowlist.addWidget(_label(hint, "body", wrap=True))
+        self.vision_allowlist_input = QPlainTextEdit()
+        self.vision_allowlist_input.setAccessibleName(tr("识别白名单"))
+        self.vision_allowlist_input.setFixedHeight(104)
+        self.vision_allowlist_input.setPlainText("\n".join(self.session.store.get_setting(VISION_ALLOWED_APPS, [])))
+        allowlist.addWidget(self.vision_allowlist_input)
+        self.vision_save_allowlist = _button(tr("保存白名单"), self._save_vision_allowlist, primary=True)
+        allowlist.addWidget(self.vision_save_allowlist, alignment=Qt.AlignmentFlag.AlignLeft)
+        allowlist.addWidget(_label(tr("白名单决定何时可以截图。截图仍包含选定显示器上的全部可见窗口。"),
+                                   "muted", wrap=True))
+        layout.addWidget(panel)
+        layout.addStretch()
+
+    def _request_capture_shortcut(self) -> None:
+        shortcut = self.capture_shortcut_input.keySequence().toString(QKeySequence.SequenceFormat.PortableText)
+        self.capture_shortcut_requested.emit(shortcut)
+
+    def show_capture_shortcut(self, binding: str, hint: str) -> None:
+        if self.vision_mode:
+            self.capture_shortcut_input.setKeySequence(QKeySequence.fromString(binding, QKeySequence.SequenceFormat.PortableText))
+            self.manual_shortcut_hint.setText(hint)
+
+    def _save_vision_alert_settings(self, *_args) -> None:
+        minutes, sound = self.idle_minutes_combo.currentData(), self.alert_sound_checkbox.isChecked()
+        try:
+            self.session.store.set_setting(ALERT_SETTING, {"minutes": minutes, "sound": sound})
+        except SQLiteError:
+            minutes, sound = alert_preferences(self.session.store.get_setting(ALERT_SETTING))
+            with QSignalBlocker(self.idle_minutes_combo), QSignalBlocker(self.alert_sound_checkbox):
+                self.idle_minutes_combo.setCurrentIndex(self.idle_minutes_combo.findData(minutes))
+                self.alert_sound_checkbox.setChecked(sound)
+            self._status(tr("无法保存提醒设置。"), error=True)
+            return
+        self.vision_alert_settings_changed.emit(minutes, sound)
+
+    def _save_vision_allowlist(self) -> None:
+        apps = sorted({key for name in self.vision_allowlist_input.toPlainText().splitlines()
+                       if (key := vision_app_key(name))})
+
+        def save() -> str:
+            self.session.store.set_setting(VISION_ALLOWED_APPS, apps)
+            self.vision_allowlist_input.setPlainText("\n".join(apps))
+            self.vision_allowlist_changed.emit(apps)
+            return tr("识别白名单已保存。")
+
+        self._perform(save)
+
     def _save_language(self, index: int) -> None:
-        settings = QSettings()
-        settings.setValue(LANGUAGE_SETTING, self.language_combo.itemData(index))
-        settings.sync()
-        if settings.status() != settings.Status.NoError:
+        try:
+            self.session.store.set_setting(LANGUAGE_SETTING, self.language_combo.itemData(index))
+        except SQLiteError:
             self.language_status.setText(tr("无法保存语言设置。"))
         else:
             self.language_status.setText(tr("已保存语言设置，重启后生效。"))
+
+    def _save_appearance(self, index: int) -> None:
+        appearance = self.appearance_combo.itemData(index)
+        try:
+            self.session.store.set_setting(APPEARANCE_SETTING, appearance)
+        except SQLiteError:
+            with QSignalBlocker(self.appearance_combo):
+                self.appearance_combo.setCurrentIndex(self.appearance_combo.findData(self.appearance))
+            self._status(tr("无法保存外观设置。"), error=True)
+            return
+        self.appearance = appearance
+        apply_application_appearance(appearance)
+        apply_theme(self, appearance)
+        self.appearance_changed.emit(appearance)
 
     def _show_page(self, index: int) -> None:
         self.pages.setCurrentIndex(index)
         self.nav_buttons[index].setChecked(True)
         self.page_title.setText(tr(PAGES[index][0]))
-        self.page_subtitle.setText(tr(PAGES[index][1]))
 
     def _load_goal(self) -> None:
         if self._editing_goal:
@@ -786,6 +1084,8 @@ class MainWindow(QMainWindow):
         self.progress_input.setText(self.session.progress.note if self.session.progress else "")
 
     def _startup_status(self) -> str:
+        if self.vision_mode:
+            return ""
         if self._uses_llm:
             return tr("LLM 分类会把活动文本（可能含窗口标题）和主任务信息发送到已配置的模型端点。")
         if self.monitor:
@@ -794,6 +1094,7 @@ class MainWindow(QMainWindow):
 
     def _status(self, text: str = "", *, error: bool = False) -> None:
         self.status_label.setText(text)
+        self.page_footer.setVisible(bool(text))
         self.status_label.setProperty("error", error)
         self.status_label.style().unpolish(self.status_label)
         self.status_label.style().polish(self.status_label)
@@ -947,8 +1248,11 @@ class MainWindow(QMainWindow):
         with QSignalBlocker(self.condition_combo):
             self.condition_combo.setCurrentIndex(self.condition_combo.findData(self.session.condition.value))
         description = CONDITION_DESCRIPTIONS[self.session.condition]
-        if self._uses_live_delegator and self.session.condition in (Condition.I, Condition.D):
-            description = description.replace("离线委托", "公开检索委托")
+        if self.session.condition in (Condition.I, Condition.D):
+            if self._uses_live_delegator:
+                description = description.replace("离线委托", "公开检索委托")
+            elif self._uses_codex_delegator:
+                description = description.replace("离线委托", "Codex 委托")
         self.condition_description.setText(tr(description))
 
     def _analyze(self) -> None:
@@ -972,6 +1276,8 @@ class MainWindow(QMainWindow):
 
     def _detour_activity(self, *, manual: bool = False) -> str:
         entered = self.activity_input.toPlainText().strip()
+        if not manual and not entered and (visual := self._current_visual_result()) is not None:
+            return visual.activity
         if manual or not self.monitor or self._matches_manual_analysis(entered):
             return entered
         return self.monitor.activity_text or (entered if self.manual_toggle.isChecked() else "")
@@ -1092,11 +1398,15 @@ class MainWindow(QMainWindow):
             return
 
         def submit() -> str:
+            if self._uses_codex_delegator and not self.session.delegator.model:
+                raise ValueError(tr("请先在设置中选择 Codex 模型。"))
             job = self.session.submit_delegation(self.question_input.text())
             self.question_input.clear()
             self._cancel_draft()
             self._show_page(DELEGATION)
             self._refresh_jobs(job.id)
+            if self._uses_codex_delegator:
+                return tr("已提交给 Codex，后台处理期间可以继续工作。")
             return tr("已提交离线演示委托，后台处理期间可以继续工作。")
         self._perform(submit)
 
@@ -1264,8 +1574,9 @@ class MainWindow(QMainWindow):
         drafting = self._draft_future is not None
         can_draft = delegation and has_goal and not drafting
         self.question_input.setEnabled(can_draft)
-        self.formulate_button.setEnabled(can_draft)
-        self.submit_button.setEnabled(can_draft and not self._uses_live_delegator)
+        self.formulate_button.setEnabled(can_draft and not self._uses_codex_delegator)
+        codex_ready = not self._uses_codex_delegator or bool(self.session.delegator.model)
+        self.submit_button.setEnabled(can_draft and not self._uses_live_delegator and codex_ready)
         for field in (self.draft_question_input, self.draft_scope_input, self.draft_output_input,
                       self.clarification_input, self.apply_clarification_button):
             field.setEnabled(can_draft)
@@ -1314,7 +1625,8 @@ class MainWindow(QMainWindow):
             next_step = tr("点击“修正”设置主任务，再补充一次当前活动。")
         _preview(self.task_next_step, next_step, 240)
         progress = self.session.progress.note if self.session.progress else ""
-        _preview(self.progress_label, tr("已确认进度 · {0}", progress) if progress else tr("窗口变化不会自动改写已确认进度。"), 400)
+        _preview(self.progress_label, tr("已确认进度 · {0}", progress) if progress else "", 400)
+        self.progress_label.setVisible(bool(progress))
         origin = self.monitor.goal_origin if self.monitor else "manual"
         text = {"automatic": tr("自动识别"), "manual": tr("手动确认"), "restored": tr("已恢复")}.get(origin, tr("待识别"))
         _badge(self.goal_origin_label, text if goal else tr("等待任务"), "accent" if goal else "")
@@ -1325,6 +1637,10 @@ class MainWindow(QMainWindow):
             _preview(self.suggestion_reason, tr("建议下一步 · {0}", suggestion.next_step), 200)
 
     def _refresh_monitor(self) -> None:
+        if self.vision_mode:
+            self.monitor_status.hide()
+            self.pause_button.hide()
+            return
         if not self.monitor:
             _badge(self.monitor_status, tr("手动模式"))
             self.pause_button.hide()
@@ -1357,6 +1673,16 @@ class MainWindow(QMainWindow):
     def _refresh_activity(self) -> None:
         if not self.monitor:
             activity = self.activity_input.toPlainText().strip()
+            if self.vision_mode and not activity:
+                visual = self._current_visual_result()
+                _preview(self.activity_label, visual.activity if visual else tr("等待视觉判断"))
+                foreground = visual is not None and visual.source == "foreground"
+                self.activity_source.setText(tr("前台窗口 · 本机") if foreground else tr("整屏视觉识别"))
+                self.window_title_label.hide()
+                self.confidence_label.hide()
+                self.recognition_reason.setText("" if visual else tr("开启整屏识别，或手动补充活动。"))
+                _badge(self.activity_state, tr("已识别") if visual else tr("等待"), "active" if visual else "")
+                return
             _preview(self.activity_label, activity or tr("补充一次当前活动"))
             self.activity_source.setText(tr("手动输入 · LLM 分类") if self._uses_llm else tr("手动输入 · 本地分类"))
             self.window_title_label.hide()
@@ -1417,6 +1743,7 @@ class MainWindow(QMainWindow):
         result = self.session.classification
         classified_activity = getattr(self.session, "classification_activity", None) or self._analyzed_activity
         current = bool(activity and result and classified_activity == activity)
+        visual = self._current_visual_result() if not manual else None
         self._distraction_prompt = (
             result if current and result.label == ActivityLabel.OPTIONAL_EXPLORATION else None
         )
@@ -1428,13 +1755,17 @@ class MainWindow(QMainWindow):
             title = tr(CLASSIFICATIONS[result.label])
             source = tr("手动补充 · ") if manual_context and self.monitor else ""
             text = tr("{0}{1}\n\n建议：{2}", source, result.reason, result.suggested_next_step)
+        elif visual is not None:
+            title = tr(CLASSIFICATIONS[visual.label])
+            text = tr("标题线索：{0}", visual.evidence) if visual.source == "foreground" else tr("可见依据：{0}", visual.evidence)
         elif self.monitor and not activity and self.session.goal is not None:
             title, text = tr("主任务继续保留"), tr("有新的活动线索时，再判断它与主任务的关系。")
         elif self.session.analysis_error:
             title, text = tr("暂时无法判断"), tr("{0}\n可以补充活动后重试。", self.session.analysis_error)
         else:
             title = tr("等待活动线索") if not activity else tr("还需要一些线索")
-            text = tr(ANALYSIS_HINT) if self.monitor else tr("补充当前活动并分析后，会在这里给出判断。")
+            text = (tr(ANALYSIS_HINT) if self.monitor or self.vision_mode
+                    else tr("补充当前活动并分析后，会在这里给出判断。"))
         self.classification_title.setText(title)
         _preview(self.classification_label, text, 1200)
         if self.session.analysis_pending and manual_context:
@@ -1452,6 +1783,22 @@ class MainWindow(QMainWindow):
             manual_text = ""
         _preview(self.manual_classification_label, manual_text, 1200)
         self.manual_classification_label.setVisible(bool(manual_text))
+
+    def _visual_goal(self) -> tuple[str, str, str] | None:
+        goal = self.session.goal
+        return (goal.id, goal.title, goal.next_step) if goal else None
+
+    def _current_visual_result(self) -> VisualAssessment | None:
+        if self._visual_result and self._visual_goal() == self._visual_result[0]:
+            return self._visual_result[1]
+        return None
+
+    def set_visual_assessment(self, assessment: VisualAssessment | None) -> None:
+        if self.vision_mode:
+            goal = self._visual_goal()
+            self._visual_result = (goal, assessment) if goal and assessment else None
+            self._refresh_activity()
+            self._refresh_classification()
 
     def _record_distraction_prompt(self) -> None:
         prompt = self._distraction_prompt
@@ -1510,6 +1857,7 @@ class MainWindow(QMainWindow):
                 self._refresh()
             self._record_distraction_prompt()
             self._poll_draft()
+            self._poll_codex_models()
         except UI_ERRORS as error:
             self._status(str(error), error=True)
 
@@ -1520,6 +1868,8 @@ class MainWindow(QMainWindow):
             self._cancel_draft()
             if self._draft_executor is not None:
                 self._draft_executor.shutdown(wait=False, cancel_futures=True)
+            if self._codex_catalog_executor is not None:
+                self._codex_catalog_executor.shutdown(wait=False, cancel_futures=True)
             try:
                 if self.monitor:
                     self.monitor.close()

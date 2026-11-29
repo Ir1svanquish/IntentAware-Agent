@@ -8,7 +8,19 @@
 
 ## 快速开始
 
-在 **设置 → 界面语言** 中选择简体中文或英文，重启后界面和反馈会一起切换。也可以用 `python -m intentaware --lang en` 临时用英文启动。
+### Windows 64 位
+
+1. 登录 GitHub，打开 [Windows 打包页面](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml)，进入最近一次成功的便携版构建。
+2. 在构建页面底部的 **Artifacts** 区域下载 **IntentAware-Windows-x64.zip**。
+3. 全部解压后，打开 `IntentAware` 文件夹，双击 `IntentAware.exe`。无需另装 Python。
+
+移动程序时请移动整个 `IntentAware` 文件夹。程序依赖和资源放在 `_internal` 中。
+
+在 **设置 → 界面语言** 中选择简体中文或英文，重启后界面和反馈会一起切换。
+
+[MVP 演示与一分钟讲稿](docs/MVP_DEMO.md)
+
+### 从源码运行
 
 需要 Python 3.11 或更新版本。在仓库根目录运行以下命令。
 
@@ -20,9 +32,7 @@ py -3 -m venv .venv
 .\.venv\Scripts\python -m intentaware
 ```
 
-安装 Python 后，也可双击 [start.bat](start.bat) 以自动识别模式启动。首次安装依赖需联网，之后可离线运行。
-
-[MVP 演示与一分钟讲稿](docs/MVP_DEMO.md)
+安装 Python 后，也可双击 [start.bat](start.bat) 以自动识别模式启动。首次安装依赖需联网，之后可离线运行。启动命令加上 `--lang en` 可在本次运行中使用英文。
 
 **macOS / Linux**
 

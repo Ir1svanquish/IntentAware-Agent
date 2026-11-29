@@ -1,0 +1,11 @@
+IntentAware · Windows 64 位便携版
+
+1. 将 ZIP 全部解压到自己可写入的位置，例如「文档」。
+2. 打开解压后的 IntentAware 文件夹，双击 IntentAware.exe。
+3. 移动应用时，请移动整个 IntentAware 文件夹。_internal 中包含程序依赖和资源。
+
+在「设置 → 界面语言」中切换语言，重启后生效。
+默认任务数据保存在 %LOCALAPPDATA%\IntentAware。
+
+演示与开发说明
+https://github.com/Ir1svanquish/IntentAware-Agent

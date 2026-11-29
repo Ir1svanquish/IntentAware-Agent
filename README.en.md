@@ -10,6 +10,18 @@ A desktop task workbench that uses the foreground application and window title t
 
 ## Quick start
 
+### Windows 64-bit
+
+1. Sign in to GitHub, open the [Windows build page](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml), and select the latest successful portable build.
+2. Download **IntentAware-Windows-x64.zip** from **Artifacts** at the bottom of the build page.
+3. Extract the entire ZIP, open the `IntentAware` folder, and double-click `IntentAware.exe`. No separate Python installation is required.
+
+Move the entire `IntentAware` folder when relocating the app. Its runtime and resources are in `_internal`.
+
+To make English the default, choose **Settings → Interface language → English** and restart.
+
+### Run from source
+
 Python 3.11 or newer is required. Run these commands from the repository root.
 
 **Windows (PowerShell)**
@@ -20,7 +32,7 @@ py -3 -m venv .venv
 .\.venv\Scripts\python -m intentaware --lang en
 ```
 
-After installing Python, you can also double-click [start.bat](start.bat) to start automatic recognition. The first launch downloads dependencies. Later launches can run offline. To make English the default, choose **Settings → Interface language → English** and restart. The `--lang en` option selects English for just that launch.
+After installing Python, you can also double-click [start.bat](start.bat) to start automatic recognition. The first launch downloads dependencies. Later launches can run offline. The `--lang en` option selects English for just that launch.
 
 **macOS / Linux**
 

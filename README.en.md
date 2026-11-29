@@ -12,7 +12,7 @@ A desktop task workbench that uses the foreground application and window title t
 
 ### Windows 64-bit
 
-1. Sign in to GitHub, open the [Windows build page](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml), and select the latest successful portable build.
+1. Sign in to GitHub, open the [Windows builds for `main`](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml?query=branch%3Amain), and select the latest successful run.
 2. Download **IntentAware-Windows-x64.zip** from **Artifacts** at the bottom of the build page.
 3. Extract the entire ZIP, open the `IntentAware` folder, and double-click `IntentAware.exe`. No separate Python installation is required.
 

@@ -4,7 +4,9 @@
 
 **HKU COMP7607 · Natural Language Processing · Group 14**
 
-根据前台应用和窗口标题，自动整理当前任务与活动；需要时点击「修正」，继续自己的工作。识别使用本地规则，当前版本不读取页面或文档正文。
+为学习、写作和编程保留主任务、已确认进度和下一步。临时问题可以暂存为支线，也可以交给后台处理，等到合适的检查点再看答案。
+
+Windows 便携版支持整屏识别和置顶专注信号灯。在工作台点击 **开始专注** 后，可选择自动取样或手动截图。在 **设置 → Codex 模型** 选择支持图片的型号并授权发送截图后，视觉识别和后台委托可以共用一个 Codex 模型。[操作指南](docs/GETTING_STARTED.md#windows-专注悬浮窗试用)
 
 ## 快速开始
 
@@ -57,6 +59,7 @@ python3 -m venv .venv
 | 命令 | 启动后行为 |
 | --- | --- |
 | `python -m intentaware` | 自动识别；上次保存的暂停状态与排除应用设置继续生效 |
+| `python -m intentaware --vision-preview` | Windows 整屏识别和置顶悬浮窗，与便携版默认入口一致 |
 | `python -m intentaware --demo` | 使用明确标注的模拟窗口观察，默认保存到独立的 `demo` 数据子目录 |
 | `python -m intentaware --manual` | 以手动模式启动，自动识别暂停；可在界面重新开启 |
 
@@ -69,7 +72,7 @@ python3 -m venv .venv
 - 暂停、恢复和排除应用可在界面操作，相关设置保存在本地。标题信息不足时保留不确定状态，等待人工修正。
 - 目标、已确认进度和偏离记录写入本地 SQLite。重新打开应用后，可以继续当前目标。
 - G/P/I/D 功能开关，后台委托、立即或延迟展示、提前查看和取消，以及当前实验轮次事件的 JSONL 导出。委托任务随本次应用会话结束。
-- 默认以本地规则分类，委托使用离线演示。可通过 `--classifier llm` 启用[模型分类](docs/GETTING_STARTED.md#llm-分类可选)，通过 `--delegator live` 启用[公开来源委托](src/intentaware/delegation/README.md)。
+- 窗口标题分类默认使用本地规则。日常委托可在设置中接入 Codex，`--demo` 使用离线示例，`--delegator live` 可接入[独立的公开搜索与模型配置](src/intentaware/delegation/README.md)。
 
 ### 桌面界面
 
@@ -134,15 +137,6 @@ python3 -m venv .venv
 
 主要指标包括活动分类的 Macro-F1 和误提醒率、任务完成与输出质量、恢复主任务所需时间、委托答案的引用支持情况、用户感知负担、延迟和 Token 使用量。恢复时间以可记录的下一次有效主任务编辑为终点。
 
-## 四周开发计划
-
-| 周次 | 主要交付 |
-| --- | --- |
-| **第 1 周** | 项目框架、PySide6 界面、共享数据结构、SQLite 与 LLM 接口；启动实验准备 |
-| **第 2 周** | Goal & Intent、Detour & Resume 的完整基础流程 |
-| **第 3 周** | Async Delegation、Deferred Delivery、实验条件切换与集成测试 |
-| **第 4 周** | 预实验与评估、结果分析、演示和最终报告 |
-
 ## 项目结构
 
 ```text
@@ -158,29 +152,16 @@ src/intentaware/
 
 experiments/        # 实验任务、日志与分析
 tests/              # 自动化测试
-docs/               # 技术文档与分工说明
-TODO.md             # 开发任务清单
-CONTRIBUTING.md     # 团队协作规范
+docs/               # 使用指南与技术文档
 ```
-
-## 小组协作
-
-项目开放六个任务板块，组员可以在对应 GitHub Issue 中认领整个模块或具体子任务：
-
-**[A 桌面界面](https://github.com/Ir1svanquish/IntentAware-Agent/issues/1)** · **[B NLP](https://github.com/Ir1svanquish/IntentAware-Agent/issues/2)** · **[C 任务记忆](https://github.com/Ir1svanquish/IntentAware-Agent/issues/3)** · **[D 异步委托](https://github.com/Ir1svanquish/IntentAware-Agent/issues/4)** · **[E 研究评估](https://github.com/Ir1svanquish/IntentAware-Agent/issues/5)** · **[F 接口与集成](https://github.com/Ir1svanquish/IntentAware-Agent/issues/6)**
-
-[查看所有待认领任务](https://github.com/Ir1svanquish/IntentAware-Agent/issues) · [详细认领与验收指南](docs/WORKSTREAMS.md) · [开发 TODO](TODO.md) · [协作规范](CONTRIBUTING.md)
-
-
-### 加入开发组
-
-组员可在 [加入申请 Issue #7](https://github.com/Ir1svanquish/IntentAware-Agent/issues/7) 留下 GitHub 用户名和想认领的模块，维护者确认后邀请加入；也可先 Fork 仓库提交 Pull Request。
 
 ## 数据与隐私
 
-自动观察只读取前台应用名称和窗口标题。默认使用本地规则分类，观察数据留在本机。应用会跳过自身窗口和符合过滤规则的隐私窗口与密码管理器。可在「设置」中增加排除应用，也可随时暂停识别。
+基于窗口标题的观察只读取前台应用名称和窗口标题。默认使用本地规则分类，观察数据留在本机。应用会跳过自身窗口和符合过滤规则的隐私窗口与密码管理器。可在「设置」中增加排除应用，也可随时暂停识别。
 
-启用 `--classifier llm` 后，主任务、下一步、已确认进度、活动来源和当前活动会发送到配置的模型端点。当前活动可能包含前台应用名称和窗口标题。应用不采集截图、键盘输入或剪贴板，也不读取页面、文件或文档正文。
+Windows 整屏识别调用视觉模型时，会将所选显示器的截图、当前目标和下一步发送给配置的服务。使用 Codex 发送截图需要授权，可在设置中撤销。识别白名单限制触发截图的前台应用，截图仍包含所选显示器上的全部可见窗口。通过 Codex 提交委托时，应用只发送用户填写的委托内容。
+
+启用 `--classifier llm` 后，主任务、下一步、已确认进度、活动来源和当前活动会发送到配置的模型端点。当前活动可能包含前台应用名称和窗口标题。
 
 任务、用户确认的进度、支线和设置保存在本地 SQLite。自动生成或人工修正的任务标题也会保存，可能包含文件或页面名称；持续观察到的原始窗口标题不会追加到事件导出中。导出实验记录前检查是否含有用户主动保存的敏感内容。数据目录与切换方法见[上手指南](docs/GETTING_STARTED.md#本地数据与测试)。
 

@@ -6,7 +6,9 @@ Language: [Chinese](README.md) | **English**
 
 **HKU COMP7607 · Natural Language Processing · Group 14**
 
-A desktop task workbench that uses the foreground application and window title to infer your current task and activity. Review the result and correct it when needed. Recognition runs locally and does not read page or document contents.
+A desktop workbench for keeping your main task, confirmed progress, and next action in view. Park a side question or delegate it in the background and bring the answer back at a checkpoint.
+
+The portable Windows build offers full-display recognition and an always-on-top focus indicator. Select **Start focus** in the workbench to use automatic sampling or manual capture. In **Settings → Codex model**, choose an image-capable model and allow screenshot sharing to use the same Codex model for visual recognition and delegation. [Operation guide (Chinese)](docs/GETTING_STARTED.md#windows-专注悬浮窗试用)
 
 ## Quick start
 
@@ -57,6 +59,7 @@ After launching, switch to VS Code, Word, or a browser window with a descriptive
 | Command | Behavior |
 | --- | --- |
 | `python -m intentaware` | Automatic recognition; saved pause and excluded-app settings remain in effect |
+| `python -m intentaware --vision-preview` | Windows full-display recognition and focus indicator, matching the portable entry point |
 | `python -m intentaware --demo` | Clearly labeled simulated observations; defaults to a separate `demo` data subdirectory |
 | `python -m intentaware --manual` | Starts with recognition paused; it can be enabled from the UI |
 
@@ -69,7 +72,7 @@ Use the virtual-environment Python path shown above, or activate the environment
 - Pause, resume, and application exclusions, with settings stored locally. Low-information titles remain uncertain and require correction.
 - SQLite storage for the current goal, confirmed progress, and detours. Those records are available after restarting the app.
 - G/P/I/D feature gates, background delegation with immediate or deferred delivery, early viewing, cancellation, and JSONL export for the current run. Delegation jobs live for the current app session.
-- Classification uses local rules and delegation uses an offline demo by default. Use `--classifier llm` for [model-based classification setup (Chinese)](docs/GETTING_STARTED.md#llm-分类可选) and `--delegator live` for [public-source delegation setup (Chinese)](src/intentaware/delegation/README.md).
+- Window-title classification defaults to local rules. Configure Codex for everyday delegation in Settings, use `--demo` for offline examples, or use `--delegator live` for a [separately configured public search and model (Chinese)](src/intentaware/delegation/README.md).
 
 ### Desktop preview
 
@@ -134,15 +137,6 @@ The evaluation plan includes a pilot, a within-participant study with **12–18 
 
 Key measures include macro-F1 and false-warning rates for activity classification, task completion and output quality, resumption time, source support, perceived burden, latency, and token usage. Resumption time ends at the next observable meaningful main-task edit.
 
-## Four-week development plan
-
-| Week | Main deliverables |
-| --- | --- |
-| **1** | Project foundation, PySide6 UI, shared schemas, SQLite and LLM adapters; begin study preparation |
-| **2** | End-to-end Goal & Intent and Detour & Resume flow |
-| **3** | Async Delegation, Deferred Delivery, study-condition switches, and integration tests |
-| **4** | Pilot and evaluation, analysis, demo, and final report |
-
 ## Project layout
 
 ```text
@@ -158,29 +152,16 @@ src/intentaware/
 
 experiments/        # Study tasks, logs, and analysis
 tests/              # Automated tests
-docs/               # Technical documentation and workstream guides
-TODO.md             # Development checklist
-CONTRIBUTING.md     # Team workflow
+docs/               # User guides and technical documentation
 ```
-
-## Team collaboration
-
-Team members can claim an entire workstream or specific subtasks through GitHub Issues:
-
-**[A Desktop UI](https://github.com/Ir1svanquish/IntentAware-Agent/issues/1)** · **[B NLP](https://github.com/Ir1svanquish/IntentAware-Agent/issues/2)** · **[C Task Memory](https://github.com/Ir1svanquish/IntentAware-Agent/issues/3)** · **[D Delegation](https://github.com/Ir1svanquish/IntentAware-Agent/issues/4)** · **[E Evaluation](https://github.com/Ir1svanquish/IntentAware-Agent/issues/5)** · **[F Contracts & Integration](https://github.com/Ir1svanquish/IntentAware-Agent/issues/6)**
-
-[All open tasks](https://github.com/Ir1svanquish/IntentAware-Agent/issues) · [Claiming & acceptance guide](docs/WORKSTREAMS.md) · [Development TODO](TODO.en.md) · [Contributing guide](CONTRIBUTING.en.md)
-
-
-### Join the development team
-
-Group members can comment with their GitHub handle and preferred module in [Join Request Issue #7](https://github.com/Ir1svanquish/IntentAware-Agent/issues/7). Maintainers can invite verified teammates; contributors may also fork and open Pull Requests.
 
 ## Data and privacy
 
-Automatic observation reads the foreground application name and window title. With the default local classifier, observations stay on the device. The app skips its own window and private windows or password managers covered by its rules. Add excluded applications in **Settings**, or pause recognition at any time.
+Window-title observation reads the foreground application name and title. With the default local classifier, observations stay on the device. The app skips its own window and private windows or password managers covered by its rules. Add excluded applications in **Settings**, or pause recognition at any time.
 
-When `--classifier llm` is enabled, the app sends the current goal, next step, confirmed progress, activity source, and current activity to the configured model endpoint. The activity may contain the foreground application name and window title. The app does not capture screenshots, keystrokes, or clipboard data, or read page, file, or document contents.
+When Windows full-display recognition uses a vision model, it sends a screenshot of the selected display, the current goal, and the next step to the configured service. Codex screenshot sharing requires permission, which you can revoke in Settings. The recognition allowlist limits which foreground apps can trigger capture. The screenshot includes every visible window on the selected display. For a Codex delegation, the app sends only the request you enter.
+
+When `--classifier llm` is enabled, the app sends the current goal, next step, confirmed progress, activity source, and current activity to the configured model endpoint. The activity may contain the foreground application name and window title.
 
 Tasks, confirmed progress, detours, and preferences are stored locally. The app saves task records in SQLite. Each database opens in one app window at a time. Use `--data-dir` with a separate folder to run a second window. Automatically seeded and user-edited task titles are saved and may include file or page names. Raw ongoing window titles are not appended to event exports. Review exported records for sensitive information that you explicitly saved. See the [setup guide (Chinese)](docs/GETTING_STARTED.md#本地数据与测试) for data locations and overrides.
 

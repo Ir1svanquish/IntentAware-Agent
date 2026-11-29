@@ -3,7 +3,6 @@
 import time
 
 import pytest
-from PySide6.QtCore import QSettings
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog
 
@@ -198,19 +197,17 @@ def test_mvp_demo_from_task_inference_to_checkpoint_and_export(app, tmp_path, mo
 
 
 @pytest.mark.parametrize("interface_language", ["en"], indirect=True)
-def test_settings_save_language_for_the_next_launch(app, tmp_path, monkeypatch, interface_language):
-    settings = QSettings(str(tmp_path / "preferences.ini"), QSettings.Format.IniFormat)
-    monkeypatch.setattr("intentaware.ui.window.QSettings", lambda: settings)
-
+def test_settings_save_language_for_the_next_launch(app, tmp_path, interface_language):
     session = DesktopSession(SQLiteStore(tmp_path / "settings.sqlite3"))
     window = MainWindow(session)
     try:
         window.settings_nav.click()
         assert window.page_title.text() == "Settings"
+        assert window.language_combo.currentData() == "en"
         index = window.language_combo.findData("zh")
         window.language_combo.setCurrentIndex(index)
         window.language_combo.activated.emit(index)
-        assert settings.value("language") == "zh"
+        assert session.store.get_setting("language") == "zh"
         assert window.language_status.text() == "Language preference saved. Restart the app to apply it."
         assert window.page_title.text() == "Settings"
     finally:

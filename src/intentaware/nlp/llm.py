@@ -20,6 +20,7 @@ from .errors import NlpConfigError, NlpResponseError, NlpTimeoutError, NlpTransp
 from .schema import validate_json
 
 Transport = Callable[[str, dict, dict, float], bytes]
+MessageContent = str | list[dict[str, object]]
 
 
 class LLMClient(Protocol):
@@ -53,7 +54,7 @@ class OpenAICompatibleClient:
         self.last_latency_ms: float | None = None
 
     def complete_json(
-        self, *, system: str, user: str, schema: Mapping[str, object]
+        self, *, system: str, user: MessageContent, schema: Mapping[str, object]
     ) -> dict:
         self.last_usage = {}
         self.last_latency_ms = None
@@ -62,7 +63,7 @@ class OpenAICompatibleClient:
         validate_json(data, schema, context=tr("模型返回"))
         return data
 
-    def _request(self, system: str, user: str) -> str:
+    def _request(self, system: str, user: MessageContent) -> str:
         payload = {
             "model": self.config.model,
             "temperature": self.config.temperature,

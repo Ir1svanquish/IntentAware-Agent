@@ -2,6 +2,11 @@
 
 # IntentAware-Agent MVP demo
 
+## Download the project
+
+1. Download the ZIP for the main branch. You can also select **Download ZIP** from the green **Code** menu on the repository home page. [Download ZIP](https://github.com/Ir1svanquish/IntentAware-Agent/archive/refs/heads/main.zip)
+2. Extract the ZIP and open the `IntentAware-Agent-main` folder. The folder containing `start.bat` and `pyproject.toml` is the repository root referred to below.
+
 ## Run the demo
 
 From the repository root, install the app in a virtual environment and use a fresh demo data directory. The demo uses a simulated foreground window, local activity classification, and one preset documentation excerpt. After installation it runs offline.

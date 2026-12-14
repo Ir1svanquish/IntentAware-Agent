@@ -1,26 +1,31 @@
-IntentAware · Windows 64-bit portable edition
+IntentAware for Windows · Quick start
 
-1. Extract the entire ZIP to a writable location such as Documents.
-2. Open the extracted IntentAware folder and double-click IntentAware.exe.
-3. To move the app, move the entire IntentAware folder. The _internal folder contains its runtime and resources.
+Open the app
+Extract the entire ZIP, open the IntentAware folder and double-click IntentAware.exe. If you move the app, keep the _internal folder alongside the executable.
 
-Change the language under Settings → Interface language, then restart the app.
-Switch between light and dark under Settings → Appearance. The change applies immediately.
-By default, task data is stored in %LOCALAPPDATA%\IntentAware.
+Start a task
+1. In the workbench, click Edit task. Write down your goal, what you've finished and what to do next.
+2. Click Save changes, then Start focus. The workbench minimizes and a small light stays on top.
+3. Drag the light to move it. Click it to see why it changed, or click the pencil to update your notes.
 
-Set up AI models
-Open Settings → AI models, enter a compatible service URL and any required API key, then load the model list or enter a model ID. Screen recognition needs image input. Configure the features separately or share one image-capable model. The app asks you to approve the destination before enabling screenshot sharing.
+Green means you're on task. Amber means you may be doing useful background work. Red can mean you've drifted off task or been inactive for a while. Adjust the timing and sound under Settings → Focus alerts.
 
-Focus indicator
-Select Start focus in the workbench to show the always-on-top signal. Automatic is the default. Use the switch beside the button to choose Manual capture. Drag the signal to move it, or click to open details. Use the pencil to edit the main task and the speech bubble to open delegation.
-Choose a display in Focus details. The default capture shortcut is Ctrl+Alt+F8, and you can change it under Settings → Full-display recognition. Green means on task, amber means preparing, and red means possible detour.
-Adjust inactivity alerts and red alert sounds under Settings → Focus alerts.
-Open the focus panel to pause sampling temporarily, or select Pause recognition to stop it.
-If analysis fails, review the screenshot in Focus details. Retry analysis sends that same image again. To analyze a different page, take a new capture.
-Use Settings → Capture allowlist to capture only while a listed executable is in the foreground. Enter one per line, such as Code.exe. Captures still include the entire selected display.
+Connect an AI model
+You can save tasks and notes without a model. To analyze the screen, open Settings → AI models → Configure vision model. Enter your service URL and any required API key. Click Load models, choose a model that accepts images and click Apply. To use the same model for questions, check Also use for delegation before you apply.
 
-AI delegation
-Use the speech bubble on the focus signal to type and submit a request. The assistant works in the background. Default condition D delivers ready answers when you select Reach checkpoint. Condition I delivers them immediately.
+Ask a question
+Click the speech bubble, type your question and click Submit request. Press Esc to keep working. A number on the bubble means an answer is ready. At a good stopping point, click Reach checkpoint to read the answers. Choose View early if you need one sooner.
 
-Demo and developer documentation
-https://github.com/Ir1svanquish/IntentAware-Agent
+Control screenshots
+• In Focus details, choose the display to capture. Everything visible on that display can appear in the screenshot. Check which service will receive it before you allow sharing.
+• Automatic is the default. For manual screenshots, choose Manual and press Ctrl+Alt+F8. Change the shortcut under Settings → Full-display recognition.
+• Opening Focus details pauses automatic capture. Click Pause recognition to keep it paused after closing the panel.
+• To limit when capture is allowed, enter one program name per line in Settings → Capture allowlist, for example Code.exe.
+• Retry analysis resends the image in the preview. Take a new screenshot if you've changed pages.
+
+Preferences and data
+Choose a language under Settings → Interface language and restart the app. Light and dark themes take effect immediately under Settings → Appearance.
+Task data is stored in %LOCALAPPDATA%\IntentAware. To stop saving new answers, open Settings → Delegation history.
+
+Full guide
+https://github.com/Ir1svanquish/IntentAware-Agent/blob/main/docs/GETTING_STARTED.en.md

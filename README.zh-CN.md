@@ -1,85 +1,120 @@
 <p align="center">
-  <img src="src/intentaware/ui/assets/intentaware.svg" width="56" height="56" alt="">
+  <img src="src/intentaware/ui/assets/intentaware.svg" width="64" height="64" alt="">
 </p>
 
 <h1 align="center">IntentAware Agent</h1>
 
-<p align="center">记住手头任务的进度和下一步，处理完插曲后接着做。</p>
+<p align="center"><strong>让 AI 先帮你查，读完这段再看答案。</strong><br>
+IntentAware 是一款 Windows 桌面助手，帮你记下做到哪儿了、接下来要做什么。</p>
 
 <p align="center">
   <a href="#windows-64-位"><strong>下载 Windows 便携版</strong></a> ·
+  <a href="#用它读一篇论文">看看怎么用</a> ·
   <a href="docs/GETTING_STARTED.md">使用指南</a> ·
   <a href="README.md">English</a>
 </p>
 
-![工作台上的论文阅读示例，显示上次读到的公式、下一步和当前判断依据](docs/images/workbench-focus-zh.png)
+![工作台显示上次读到的公式、接下来要读的章节，以及当前页面与任务的关系。](docs/images/workbench-focus-zh.png)
 
-读论文时遇到一个看不懂的公式，可以先把问题记下来，也可以交给 AI 助手在后台查。等读完这一节再看答案，工作台会保留你标记的页码、公式和下一步。
+翻到《Attention Is All You Need》第 4 页，公式（1）里有个细节让你好奇。为什么要把注意力分数除以 √dₖ？
 
-## 功能
+在悬浮窗里问一句，就能接着往下读。等 AI 查好资料，对话气泡上会出现一个数字。如果想自己推导，也可以先把问题记下来，和阅读进度放在一起。
 
-- **接着上次做。** 工作台记录主任务、已确认进度和下一步，暂存的问题归在对应任务下。关闭应用后再打开，还能看到这些记录。
-- **随时看专注状态。** Windows 信号灯置顶、可拖动。绿灯表示推进，黄灯表示必要准备，红灯表示可能分神。支持自动识别、手动截图，以及可调的闲置提醒。
-- **把支线交给 AI 助手。** 从悬浮窗提交问题，收起后可从对话图标的角标查看进度。答案可立即交付，也可等你点击 **到达检查点** 再展开阅读。
-- **找回以前的答案。** 日常模式重启后可继续查看待交付委托。在 **委托 → 历史** 搜索已交付的问题、答案和来源，或回到原网页核对。
+## Windows 64 位
 
-## 一次论文阅读
+1. 登录 GitHub，打开 [Windows 构建列表](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml?query=branch%3Amain)，选择最近一次带绿色对勾的记录。
+2. 在页面底部的 **Artifacts** 下载 **IntentAware-Windows-x64.zip**，完整解压。
+3. 打开 `IntentAware` 文件夹，双击 **IntentAware.exe**。便携版自带 Python，换位置时请一起移动整个文件夹。
 
-在工作台点击 **开始专注** 后，主窗口最小化，信号灯置顶显示。点击灯面查看判断依据，用铅笔修改主任务，点对话气泡提交问题。
+首次打开默认显示英文。要切换到简体中文，请在 **Settings → Interface language** 选择 **Simplified Chinese**，然后重启应用。
+
+记录任务、进度和临时想法都不需要配置模型。你也可以先试试[离线演示](docs/MVP_DEMO.md)，再[接入模型](#配置-ai-模型)分析屏幕内容或回答自己的问题。
+
+## 用它读一篇论文
+
+### 1. 记下读到哪里
+
+在工作台点 **修正**，填好主任务和下一步。在 **已确认进度** 里给明天的自己留句话。
+
+> 读到第 4 页，已在图 2 标出 Q、K 和 V。下次从公式（1）接着看。
+
+点 **开始专注** 后，工作台会最小化，屏幕上留下一盏置顶的信号灯。按住灯面或文字就能拖动。
 
 <p align="center">
-  <img src="docs/images/signal-ready.png" width="31%" alt="绿灯，正在推进，另有一条答案待查看">
-  <img src="docs/images/signal-preparing.png" width="31%" alt="黄灯，正在准备">
+  <img src="docs/images/signal-ready.png" width="31%" alt="绿灯，正在做主任务，另有一个答案可查看">
+  <img src="docs/images/signal-preparing.png" width="31%" alt="黄灯，正在做准备工作">
   <img src="docs/images/signal-detour.png" width="31%" alt="红灯，可能分神">
 </p>
 
-例如，读到第 4 页时想知道注意力分数为什么要除以 √dₖ。你可以在悬浮窗里提问，按 Esc 收起面板，继续读完这一节。对话气泡出现数字后，选择 **到达检查点** 查看已完成的答案，或点 **提前查看**。检查点由你决定。
+**绿灯**表示正在做主任务。**黄灯**表示你可能在做准备，比如查一个术语。**红灯**提示你可能偏离了任务，或已经有一段时间没有操作。
+
+点一下灯面就能看到判断依据。想修改任务或更新进度，点铅笔图标。
+
+### 2. 边读边问
+
+点对话气泡，输入问题。如果模型支持联网，可以选择 **模型联网**，让助手附上出处。点 **提交委托**，按 `Esc` 收起面板，继续读论文。
 
 <p align="center">
-  <img src="docs/images/checkpoint.png" width="49%" alt="英文界面示例，答案已就绪，等待交付">
-  <img src="docs/images/desktop-delegation.png" width="49%" alt="英文界面示例，展开答案并查看论文出处">
+  <img src="docs/images/checkpoint.png" width="49%" alt="答案已准备好，可以提前查看，也可以等到检查点再看">
+  <img src="docs/images/desktop-delegation.png" width="49%" alt="展开答案后，可以点击来源链接核对论文原文">
 </p>
 
-配图使用示例任务、模型和答案。你可以在 **设置 → 界面语言** 切换简体中文或英文，重启后生效。
+读完一节，正好可以停下来看看答案。这就是一个**检查点**。点 **到达检查点**，就能一起查看已经完成的回答。如果某个问题让你读不下去，点 **提前查看** 就能先看这一条。点 **展开阅读** 查看完整答案，还能通过来源链接[核对论文原文](https://arxiv.org/pdf/1706.03762#page=4)。
 
-## AI 助手与模型配置
+### 3. 回到上次停下的地方
 
-视觉识别会结合主任务和下一步，判断屏幕上的活动与任务有多相关。后台委托基于你提交的问题。启用检索后，委托也可使用公开资料。关闭应用后，工作台仍保留你已确认的进度和暂存的支线。
+如果你还想对照图 2 和编码器结构图，可以到 **支线与恢复 → 新增支线**，记下想法和链接。点 **返回工作台**，就能看到刚才留的进度和下一步。
 
-- **接入模型。** 在 **设置 → AI 模型** 填写 OpenAI 兼容的服务地址和 API key，读取模型列表或手动输入模型 ID。本机服务可按需留空密钥。
-- **共用或分别配置。** 视觉识别需要支持图片的模型。支持图片的模型可在授权截图后同时用于委托，也可给两项功能指定不同模型。 [模型接入指南](docs/GETTING_STARTED.md#配置-ai-模型)
-- **带来源的委托。** 自定义 API 在委托页默认使用普通问答。选 **模型联网** 可请求服务商检索并返回引用。模型不支持时，可选 **网页检索**，由应用查找公开资料并核对引用摘录。点击答案里的来源编号即可查看原网页。
+<details>
+<summary><strong>查看支线笔记和恢复提示</strong></summary>
 
-## 快速开始
+<p align="center"><img src="docs/images/detour.png" width="660" alt="暂存的想法下方是主任务、阅读进度和下一步。"></p>
+</details>
 
-### Windows 64 位
+<details>
+<summary><strong>重启后去哪里找答案？</strong></summary>
 
-1. 登录 GitHub，打开 [Windows 构建列表](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml?query=branch%3Amain)，选择最近一次成功的构建。
-2. 在构建页底部的 **Artifacts** 下载 **IntentAware-Windows-x64.zip**，完整解压。
-3. 打开 `IntentAware` 文件夹，双击 `IntentAware.exe`。便携版自带运行环境。
+在 <strong>委托 → 历史</strong> 里，可以按任务名、问题、答案内容或模型搜索以前的回答。如果开着历史记录，没到检查点就退出也没关系。下次打开<strong>委托</strong>页，还能看到那些已经完成、等你查看的回答。
 
-填写主任务和下一步，点击 **开始专注**。 [专注模式使用指南](docs/GETTING_STARTED.md#windows-专注悬浮窗试用)
+<p align="center"><img src="docs/images/history.png" width="800" alt="用关键词 attention 找回之前的回答和论文链接。"></p>
+</details>
 
-### 从源码运行
+## 配置 AI 模型
 
-Windows 安装 Python 3.11 或更新版本后，双击仓库根目录的 `start.bat` 即可启动带专注悬浮窗的工作台。也可用 PowerShell 手动安装和启动。
+屏幕识别和问答可以共用一个模型，也可以分开设置。如果只想问问题，纯文本模型就够用。
+
+想共用一个模型，打开 **设置 → AI 模型 → 配置视觉模型**。
+
+1. 填写兼容 OpenAI Chat Completions 接口的服务地址。服务商要求密钥时，再填写 API key。
+2. 点 **读取模型**，选择支持图片输入的模型。
+3. 勾选 **也用于后台委托**，点 **应用**。允许发送截图前，先核对接收截图的服务地址。
+
+<p align="center"><img src="docs/images/model-setup.png" width="540" alt="本机服务示例，选择支持图片的模型，同时用于识别和问答。"></p>
+
+配图中的任务、模型名称和回答仅作示例。可用的模型和联网功能取决于服务商。
+
+| 问答方式 | 提交问题后会发生什么 |
+| --- | --- |
+| **普通问答** | 模型直接回答，应用不会另外搜索网页。 |
+| **模型联网** | 由支持联网的模型服务搜索资料并附上来源。 |
+| **网页检索** | IntentAware 查找公开网页，并核对回答中的引文是否出现在原文里。 |
+
+[模型设置、截图快捷键和使用说明](docs/GETTING_STARTED.md)
+
+## 数据与隐私
+
+- **识别屏幕**时，应用先在本机查看当前窗口标题。标题不足以判断且已启用视觉分析时，模型会收到主任务、下一步和**所选显示器的整屏截图**。白名单只决定什么时候可以截图，同一屏幕上其他可见的窗口也会出现在截图里。
+- **向 AI 提问**时，应用只会把你输入的内容作为问题发送，不会自动附上进度笔记和历史回答。选择 **网页检索** 时，问题还可能发给外部搜索服务。
+- **任务和笔记**保存在本机的 SQLite 数据库中。应用默认以明文保存已完成的问答和来源。你可以在 **设置 → 委托历史** 关闭后续保存，或在 **历史** 里删除单条记录。
+
+## 从源码运行
+
+Windows 安装 Python 3.11 或更新版本后，双击仓库根目录的 `start.bat`，或在该目录打开 PowerShell，运行以下命令。
 
 ```powershell
 py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e .
-.\.venv\Scripts\python.exe -m intentaware --vision-preview
+.\.venv\Scripts\python.exe -m intentaware --vision-preview --lang zh
 ```
 
-其他平台的启动方式和识别限制见[使用指南](docs/GETTING_STARTED.md#手动模式与平台限制)。
-
-## 数据与隐私
-
-任务、进度和支线保存在本地 SQLite。日常模式默认在本机以明文保存已完成的委托，可在 **设置 → 委托历史** 关闭，或在历史中删除单条记录。[历史与恢复](docs/GETTING_STARTED.md#委托历史与重启恢复)
-
-窗口标题足以判断时，识别在本机完成。调用视觉模型时，应用会发送所选显示器的截图、当前目标和下一步。截图包含该显示器上的可见窗口。普通模型委托只发送你填写的问题。
-
-选择 **网页检索** 时，应用可能把这次委托问题发给 DuckDuckGo 或维基百科，再将问题和网页摘录发给模型。部分 Python 标准库问题会直接查阅官方文档。提交后自动回到普通问答。
-
-## 文档
-
-[使用指南](docs/GETTING_STARTED.md) · [离线演示](docs/MVP_DEMO.md) · [研究与评估](experiments/README.md) · [开发文档](docs/README.md)
+[其他平台的使用限制](docs/GETTING_STARTED.md#手动模式与平台限制) · [开发文档](docs/README.md) · [测试](tests/README.md) · [研究与评估](experiments/README.md)

@@ -4,8 +4,8 @@
 
 <h1 align="center">IntentAware Agent</h1>
 
-<p align="center"><strong>Keep reading while your AI assistant looks up a side question.</strong><br>
-A Windows focus companion that remembers where you stopped and what to do next.</p>
+<p align="center"><strong>Ask a question without losing your place.</strong><br>
+Keep working while your AI assistant looks things up. Read the answers when you're ready.</p>
 
 <p align="center">
   <a href="#windows-64-bit"><strong>Download for Windows</strong></a> ·
@@ -18,25 +18,29 @@ A Windows focus companion that remembers where you stopped and what to do next.<
   <a href="https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml?query=branch%3Amain"><img src="https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml/badge.svg?branch=main" alt="Windows portable build status"></a>
 </p>
 
-![The workbench shows the paper, the next section to read, the last confirmed progress and the evidence for the current focus assessment.](docs/images/workbench-focus-en.png)
+![The workbench shows where you paused in the paper, what to read next and why the current page matches your task.](docs/images/workbench-focus-en.png)
 
-You're halfway through an equation when you wonder why the authors chose that scaling factor. Opening another tab might cost you the thread of the argument. IntentAware lets you save the question or ask an AI assistant in the background. Finish the section, check the answer and return to the line you marked.
+You're reading *Attention Is All You Need* when a detail in Equation (1) catches your eye. Why divide by √dₖ?
+
+IntentAware is a Windows app that lets you ask that question without leaving the paper. Send it from the floating panel and finish the paragraph. A small badge tells you when the answer is ready. If you'd rather work it out yourself, save the question with your reading notes.
 
 ## Windows 64-bit
 
-1. Sign in to GitHub and open the [Windows builds for main](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml?query=branch%3Amain). Select the latest successful run.
-2. Under **Artifacts**, download **IntentAware-Windows-x64.zip** and extract the entire archive.
-3. Open the `IntentAware` folder and double-click **IntentAware.exe**. Keep the `_internal` folder beside it. Python is included.
+1. Sign in to GitHub, open [Windows builds](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml?query=branch%3Amain) and choose the latest run with a green check mark.
+2. Under **Artifacts**, download **IntentAware-Windows-x64.zip** and extract the whole ZIP.
+3. Open the `IntentAware` folder and double-click **IntentAware.exe**. Python is included. If you move the app, move the entire folder.
 
-**Try it without a model.** Save a task, a next step and a detour locally, or run the [offline walkthrough](docs/MVP_DEMO.en.md) with sample answers. For live answers and screen analysis, [connect a model](#connect-a-model).
+You can start saving tasks and notes right away. Try the [offline demo](docs/MVP_DEMO.en.md) for a sample answer, or [connect a model](#connect-a-model) to ask your own questions and analyze what's on screen.
 
 ## A reading session
 
 ### 1. Mark your place
 
-In **Workbench → Edit task**, enter a goal and a concrete next step. Use **Confirmed progress** as a bookmark. For the paper above, “Page 4, Figure 2. Marked Q, K and V. Paused at Equation (1).” is enough to pick up the argument tomorrow.
+Open **Workbench → Edit task**. Write down what you're working on and what you'll do next. Use **Confirmed progress** to leave yourself a note for tomorrow.
 
-Click **Start focus**. The workbench minimizes and a small, draggable signal stays above your other windows.
+> Page 4, Figure 2. Marked Q, K and V. Paused at Equation (1).
+
+Click **Start focus**. The workbench minimizes, leaving a small light above your other windows. Drag it anywhere on screen.
 
 <p align="center">
   <img src="docs/images/signal-ready.png" width="31%" alt="Green, on task. A badge shows one answer waiting.">
@@ -44,25 +48,27 @@ Click **Start focus**. The workbench minimizes and a small, draggable signal sta
   <img src="docs/images/signal-detour.png" width="31%" alt="Red, possible detour.">
 </p>
 
-**Green** means the activity appears to advance your goal. **Amber** means it may be useful preparation, such as reading a definition. **Red** flags a possible detour or prolonged inactivity. Click the light to inspect the evidence, the pencil to edit your task or the speech bubble to ask a question.
+The light turns **green** when your work matches your goal and **amber** when you're doing something related, like looking up a definition. **Red** suggests you may have gone off track or been inactive for a while.
+
+Click the light to see why it changed. Use the pencil to edit your task.
 
 ### 2. Ask without switching tabs
 
-Type **“Why scale attention scores by √dₖ?”** in the floating panel. Choose **Model search** if your provider supports it, then **Submit request**. Press `Esc` to collapse the panel and keep reading. A number on the speech bubble tells you an answer is waiting.
+Click the speech bubble and ask **“Why scale attention scores by √dₖ?”** To get sources, choose **Model search** if your provider supports it. Click **Submit request**, then press `Esc` to get back to the paper.
 
 <p align="center">
-  <img src="docs/images/checkpoint.png" width="49%" alt="The request is ready. Its answer is hidden until the reader chooses Reach checkpoint or View early.">
+  <img src="docs/images/checkpoint.png" width="49%" alt="An answer is ready. Reach checkpoint and View early let you choose when to see it.">
   <img src="docs/images/desktop-delegation.png" width="49%" alt="The expanded answer includes a source link to the original paper.">
 </p>
 
-**You decide when to stop.** At the end of the section, select **Reach checkpoint** to reveal completed answers. Choose **View early** if you're stuck. **Expand** opens the answer and any source links, so you can [check the original paper](https://arxiv.org/pdf/1706.03762#page=4).
+**You choose the checkpoint.** When you finish the section, click **Reach checkpoint** to see all the answers that are ready. If you're stuck, choose **View early** to read just one. Click **Expand** to read the full answer and [check the cited passage in the paper](https://arxiv.org/pdf/1706.03762#page=4).
 
-### 3. Return to the task
+### 3. Pick up where you left off
 
-For a question you'd rather handle yourself, use **Detours & Recovery → New detour**. Save a note, a link and why it matters. **Back to workbench** takes you to your last confirmed progress and next step.
+Want to compare Figure 2 with the encoder diagram later? Open **Detours & Recovery → New detour** and save the link with a short note. Click **Back to workbench** to see where you paused and what you planned to do next.
 
 <details>
-<summary><strong>See a saved detour and the return prompt</strong></summary>
+<summary><strong>See the saved note alongside the original task</strong></summary>
 
 <p align="center"><img src="docs/images/detour.png" width="660" alt="A saved comparison of two figures and a prompt to return to Equation (1)."></p>
 </details>
@@ -70,32 +76,38 @@ For a question you'd rather handle yourself, use **Detours & Recovery → New de
 <details>
 <summary><strong>Find an answer after restarting</strong></summary>
 
-Open <strong>Delegation → History</strong> to search delivered answers by task, question, text or model. With history enabled, completed requests waiting at a checkpoint stay hidden until you choose to read them.
+Search past answers by task, question, answer text or model in <strong>Delegation → History</strong>. If you closed the app before reaching a checkpoint, you'll find any pending answers in <strong>Delegation</strong>.
 
 <p align="center"><img src="docs/images/history.png" width="800" alt="A search for attention retrieves the earlier answer with its original citation."></p>
 </details>
 
 ## Connect a model
 
-Open **Settings → AI models → Configure vision model**. Enter an OpenAI-compatible Chat Completions endpoint and any required API key. Select **Load models**, choose a model with image input, check **Also use for delegation** and select **Apply**. Review the destination before allowing screenshots.
+You can use one model for screen recognition and questions, or choose a different model for each. If you only want to ask questions, a text model is enough.
+
+To use one model for both, open **Settings → AI models → Configure vision model**.
+
+1. Enter the base URL for your provider's OpenAI-compatible Chat Completions API and an API key if required.
+2. Click **Load models** and pick a model that accepts images.
+3. Check **Also use for delegation**, then click **Apply**. Confirm where your screenshots will go before you allow sharing.
 
 <p align="center"><img src="docs/images/model-setup.png" width="540" alt="An example local model service with image input and the option to share the model with delegation."></p>
 
-The screenshots use an example task, model ID and answer. Your provider determines which models and tools are available. You can also use separate models or a text-only model for delegation.
+The screenshots show a sample task, model ID and answer. Available tools vary by provider.
 
-| Answer mode | When to use it |
+| Answer mode | What happens when you ask a question |
 | --- | --- |
-| **Direct answer** | Ask the model a question without an additional search by the app. |
-| **Model search** | Ask a supported provider to search and return citations. |
-| **Web search** | Let IntentAware retrieve public pages and check quoted excerpts against them. |
+| **Direct answer** | The model answers your question. IntentAware skips the web search. |
+| **Model search** | Your provider uses its built-in search tool to find and cite sources. |
+| **Web search** | IntentAware finds public pages and checks that each quoted passage appears in its source. |
 
 [Model setup, shortcuts and troubleshooting](docs/GETTING_STARTED.en.md)
 
 ## What the AI sees
 
-- **Focus recognition** first checks the active window title locally. When visual analysis is needed and enabled, the selected service receives a screenshot of the **entire selected display**, your goal and your next step. An app allowlist controls when capture is permitted. Other visible windows can still appear in the image.
-- **Delegation** uses the question you submit. Your progress notes and previous answers are not automatically added. Web search can send your question to external search services.
-- **Task memory** lives in a local SQLite database. You control confirmed progress. In everyday mode, completed requests, answers and sources are stored in plain text by default. Disable future saves under **Settings → Delegation history** or delete individual entries in **History**.
+- **When you start focus**, IntentAware first checks the active window title on your computer. If you've enabled visual analysis and the title isn't enough, the model receives your goal, your next step and a screenshot of the **entire selected display**. The allowlist controls when screenshots are taken. Other visible windows can still appear in them.
+- **When you ask a question**, the assistant gets what you type. IntentAware leaves out your progress notes and past answers unless you include them yourself. **Web search** may also send your question to external search services.
+- **Local storage.** IntentAware saves tasks and notes on your computer in SQLite. By default, it also saves questions, answers and sources in plain text. Turn off future saves in **Settings → Delegation history** or delete individual entries in **History**.
 
 ## Run from source
 

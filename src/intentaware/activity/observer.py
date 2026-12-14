@@ -23,7 +23,7 @@ MAX_APP_CHARS = 128
 _NATIVE_TITLE_LIMIT = 2048
 _XPROP_BYTES = 8192
 _COMMAND_TIMEOUT = 0.75
-_SELF_MESSAGE = tr("正在使用 IntentAware，显示最近一次识别的活动。")
+_SELF_MESSAGE = "正在使用 IntentAware，显示最近一次识别的活动。"
 _PRIVATE_MESSAGE = "已跳过隐私窗口或密码管理器。"
 _PASSWORD_APPS = (
     "1password", "bitwarden", "keepass", "dashlane", "enpass", "lastpass",
@@ -150,7 +150,7 @@ class WindowsForegroundObserver:
             if not self._user32.GetWindowThreadProcessId(window, ctypes.byref(process_id)) or not process_id.value:
                 return CaptureResult(None, "unavailable", tr("暂时无法识别前台应用。"))
             if process_id.value == os.getpid():
-                return CaptureResult(None, "idle", _SELF_MESSAGE)
+                return CaptureResult(None, "idle", tr(_SELF_MESSAGE))
             app = self._app_name(process_id.value)
             if not app:
                 return CaptureResult(None, "unavailable", tr("无法读取前台应用名称，已跳过本次采集。"))
@@ -233,7 +233,7 @@ class X11ForegroundObserver:
                 return CaptureResult(None, "unavailable", tr("窗口未提供进程标识，已跳过本次采集。"))
             process_id = int(pid_match.group())
             if process_id == os.getpid():
-                return CaptureResult(None, "idle", _SELF_MESSAGE)
+                return CaptureResult(None, "idle", tr(_SELF_MESSAGE))
             classes = _quoted_values(properties.get("WM_CLASS", ""))
             app = _clean_text(classes[-1], MAX_APP_CHARS) if classes else ""
             if not app:

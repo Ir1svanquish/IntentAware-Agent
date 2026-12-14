@@ -35,6 +35,7 @@ class DesktopSession:
         condition: Condition = Condition.D,
         *,
         demo_mode: bool = False,
+        allow_history: bool = True,
     ):
         self.store = store
         self.classifier = classifier if classifier is not None else LocalActivityClassifier()
@@ -49,7 +50,11 @@ class DesktopSession:
             self.goal_inference_key = self.store.get_setting("goal_inference_key")
             if not self.goal_inference_key and self.store.get_setting("goal_origin") == "automatic":
                 self.goal_inference_key = task_title_key(self.goal.title)
-        self.jobs: list[DelegationJob] = []
+        self.history_available = allow_history and not demo_mode and self.delegation_enabled
+        self.keep_history = self.history_available and self.store.get_setting("save_delegations", True) is True
+        self.jobs = self.store.restore_answers(self.goal.id) if self.history_available and self.goal else []
+        self.restored_ids = {job.id for job in self.jobs}
+        self._saved_ids = self.restored_ids.copy()
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="intentaware")
         self._pending: dict[str, tuple[Future, Event, dict]] = {}
         # Serial requests keep classifier metrics tied to the current result.
@@ -173,6 +178,8 @@ class DesktopSession:
         self.cancel_analysis()
         if new:
             self.jobs.clear()
+            self.restored_ids.clear()
+            self._saved_ids.clear()
         return goal
 
     def set_condition(self, condition: Condition) -> None:
@@ -191,6 +198,9 @@ class DesktopSession:
         self.condition = condition
         self.run_id = run_id
         self.jobs.clear()
+        self.restored_ids.clear()
+        self._saved_ids.clear()
+        self.history_available = self.keep_history = False
         self.classification = None
         self.classification_activity = None
         self.analysis_error = None
@@ -326,15 +336,31 @@ class DesktopSession:
             self._event("resume_requested")
         return text
 
+    def set_history_enabled(self, enabled: bool) -> None:
+        self._require_open()
+        if self.history_available:
+            self.store.set_setting("save_delegations", enabled)
+            self.keep_history = enabled
+
+    def remove_history_item(self, job_id: str) -> None:
+        self._require_open()
+        if not self.history_available:
+            return
+        self.store.remove_answer(job_id)
+        self.jobs[:] = [job for job in self.jobs if job.id != job_id or job.status != JobStatus.DELIVERED]
+        self.restored_ids.discard(job_id)
+        self._saved_ids.discard(job_id)
+
     def submit_delegation(self, question: str) -> DelegationJob:
         goal = self._require_goal()
         if not self.delegation_enabled:
             raise ValueError(tr("异步委托仅在 I、D 条件下启用。"))
         if not question.strip():
             raise ValueError(tr("请输入需要委托的问题。"))
-        job = DelegationJob(goal_id=goal.id, question=question.strip(), condition=self.condition)
-        cancel = Event()
         provider_details = self._delegator_details()
+        job = DelegationJob(goal_id=goal.id, question=question.strip(), condition=self.condition,
+                            search_provider=provider_details.get("search_provider"), model=provider_details.get("model"))
+        cancel = Event()
         self._event("delegation_submitted", job, provider_details)
         future = self._executor.submit(run_delegation, self.delegator, job.question, cancel)
         self.jobs.append(job)
@@ -403,6 +429,10 @@ class DesktopSession:
                 self._event("delegation_completed", job, completed_details)
                 if immediate:
                     self._event("delegation_delivered", job, {"method": "immediate"})
+                if self.keep_history:
+                    self.store.save_answer(job, result, completed_at, completed_at if immediate else None)
+            if self.keep_history:
+                self._saved_ids.add(job.id)
             job.result = result
             job.status = JobStatus.DELIVERED if immediate else JobStatus.READY
             job.completed_at = completed_at
@@ -416,10 +446,20 @@ class DesktopSession:
                 return job
         raise ValueError(tr("找不到这项委托，请重新选择。"))
 
-    def _deliver(self, job: DelegationJob, method: str) -> None:
-        self._event("delegation_delivered", job, {"method": method})
-        job.status = JobStatus.DELIVERED
-        job.delivered_at = utc_now()
+    def _deliver(self, jobs: list[DelegationJob], method: str, checkpoint: dict | None = None) -> None:
+        delivered_at = utc_now()
+        with self.store.transaction():
+            if checkpoint is not None:
+                self._event("checkpoint_reached", details=checkpoint)
+            for job in jobs:
+                # A previous run's job has no submission in this run's experiment log.
+                if job.id not in self.restored_ids:
+                    self._event("delegation_delivered", job, {"method": method})
+                if job.id in self._saved_ids:
+                    self.store.deliver_answer(job.id, delivered_at)
+        for job in jobs:
+            job.status = JobStatus.DELIVERED
+            job.delivered_at = delivered_at
 
     def checkpoint(self, label: str = "") -> int:
         goal = self._require_goal()
@@ -431,13 +471,7 @@ class DesktopSession:
         details: dict = {"checkpoint_id": checkpoint.id}
         if label.strip():
             details["has_label"] = True
-        with self.store.transaction():
-            self._event("checkpoint_reached", details=details)
-            for job in ready:
-                self._event("delegation_delivered", job, {"method": "checkpoint"})
-        for job in ready:
-            job.status = JobStatus.DELIVERED
-            job.delivered_at = utc_now()
+        self._deliver(ready, "checkpoint", details)
         return len(ready)
 
     def reveal_job(self, job_id: str) -> DelegationJob:
@@ -449,7 +483,7 @@ class DesktopSession:
             return job
         if job.status != JobStatus.READY:
             raise ValueError(tr("答案尚未就绪，或这项委托已经取消、失败。"))
-        self._deliver(job, "early_view")
+        self._deliver([job], "early_view")
         return job
 
     def cancel_job(self, job_id: str) -> None:
@@ -457,7 +491,12 @@ class DesktopSession:
         job = self._find_job(job_id)
         if job.status not in (JobStatus.RUNNING, JobStatus.READY):
             return
-        self._event("delegation_cancelled", job)
+        with self.store.transaction():
+            if job.id not in self.restored_ids:
+                self._event("delegation_cancelled", job)
+            if job.id in self._saved_ids:
+                self.store.remove_answer(job.id, pending=True)
+        self._saved_ids.discard(job.id)
         pending = self._pending.pop(job_id, None)
         if pending:
             future, cancel, _provider_details = pending
@@ -475,7 +514,12 @@ class DesktopSession:
         if self._closed:
             return
         try:
+            if self.keep_history and self._pending:
+                # Pick up work that finished between the last UI tick and close.
+                self.poll()
             for job in self.jobs:
+                if job.status == JobStatus.READY and job.id in self._saved_ids:
+                    continue
                 if job.status in (JobStatus.RUNNING, JobStatus.READY):
                     self.cancel_job(job.id)
             self._event("session_ended", details={"reason": "window_closed"})

@@ -1,4 +1,4 @@
-"""PyInstaller entry point for the Windows desktop executable."""
+"""Shared Windows launcher for start.bat and the portable executable."""
 
 import sys
 

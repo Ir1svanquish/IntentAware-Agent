@@ -4,7 +4,10 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFontDatabase, QPalette
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QWidget
+
+from intentaware.contracts import ActivityLabel
+from intentaware.localization import get_language
 
 
 APPEARANCE_SETTING = "appearance"
@@ -17,7 +20,7 @@ LIGHT = {
     "text": "#203029", "muted": "#53665C", "border": "#DCE5DF",
     "input_border": "#AFBEB5", "accent": "#176B54",
     "accent_light": "#E7F2EA", "positive": "#277364", "positive_light": "#EDF7F3",
-    "warning": "#845C23", "warning_light": "#FBF4E7", "error": "#A1394A",
+    "warning": "#845C23", "warning_light": "#FBF4E7", "error": "#A1394A", "error_light": "#FCECEF",
     "body": "#3D5046", "badge": "#EAF0EB", "next_bg": "#EDF2EE",
     "disabled_bg": "#EDF1EE", "disabled_text": "#58665E",
     "hover": "#F1F7F2", "pressed": "#E3EEE6", "scroll": "#BDCFC4",
@@ -31,7 +34,8 @@ DARK = LIGHT | {
     "text": "#EDF5EF", "muted": "#B2C5B9", "body": "#CBDBD1", "border": "#34483E",
     "input_border": "#536D60", "badge": "#2C3B34", "next_bg": "#293831",
     "accent": "#9AD8BA", "accent_light": "#2A4136", "positive": "#99E1BD",
-    "positive_light": "#223D34", "warning": "#F2D18B", "warning_light": "#3D3422", "error": "#FFAAA9",
+    "positive_light": "#223D34", "warning": "#F2D18B", "warning_light": "#3D3422",
+    "error": "#FFAAA9", "error_light": "#48262C",
     "disabled_bg": "#28362F", "disabled_text": "#A6BAAE", "hover": "#2D4036",
     "pressed": "#3A5144", "scroll": "#5C7668",
     "primary": "#20644C", "primary_hover": "#277457", "primary_pressed": "#194D3C",
@@ -57,10 +61,22 @@ def apply_application_appearance(appearance: str) -> None:
     app.setPalette(palette)
 
 
+def set_activity_text(widget: QLabel, text: str, label: ActivityLabel | None = None) -> None:
+    widget.setText(text)
+    state = label.value if label else ""
+    if widget.property("activity") != state:
+        widget.setProperty("activity", state)
+        widget.style().unpolish(widget)
+        widget.style().polish(widget)
+
+
 def apply_theme(window: QWidget, appearance: str) -> None:
     font = window.font()
     available = set(QFontDatabase.families())
-    for family in ("Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei"):
+    fonts = ("Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei")
+    if get_language() == "en":
+        fonts = ("Segoe UI", "Noto Sans", *fonts)
+    for family in fonts:
         if family in available:
             font.setFamily(family)
             break
@@ -109,7 +125,10 @@ def apply_theme(window: QWidget, appearance: str) -> None:
         QLabel#taskTitle { font-size: 28px; font-weight: 700; }
         QLabel#taskNextStep { font-size: 15px; font-weight: 500; color: %(body)s; }
         QLabel#activityTitle { font-size: 17px; font-weight: 600; }
-        QLabel#classificationTitle { font-size: 19px; font-weight: 600; color: %(accent)s; }
+        QLabel#classificationTitle { font-size: 19px; font-weight: 600; color: %(muted)s; }
+        QLabel#classificationTitle[activity="direct_progress"] { color: %(positive)s; }
+        QLabel#classificationTitle[activity="necessary_preparation"] { color: %(warning)s; }
+        QLabel#classificationTitle[activity="optional_exploration"] { color: %(error)s; }
         QLabel#suggestionTitle { font-size: 15px; font-weight: 600; }
         QLabel#emptyTitle { font-size: 18px; font-weight: 600; }
         QLabel[role="badge"] {
@@ -119,7 +138,7 @@ def apply_theme(window: QWidget, appearance: str) -> None:
         QLabel[role="badge"][tone="active"] { color: %(positive)s; background: %(positive_light)s; }
         QLabel[role="badge"][tone="accent"] { color: %(accent)s; background: %(accent_light)s; }
         QLabel[role="badge"][tone="warning"] { color: %(warning)s; background: %(warning_light)s; }
-        QLineEdit, QPlainTextEdit, QListWidget, QComboBox {
+        QLineEdit, QPlainTextEdit, QTextBrowser, QListWidget, QComboBox {
             background: %(surface)s; color: %(text)s; border: 1px solid %(input_border)s;
             border-radius: 7px; selection-background-color: %(accent_light)s; selection-color: %(text)s;
         }
@@ -134,11 +153,16 @@ def apply_theme(window: QWidget, appearance: str) -> None:
             background: %(surface)s; color: %(text)s; border: 1px solid %(input_border)s;
             selection-background-color: %(accent_light)s; selection-color: %(text)s;
         }
-        QPlainTextEdit { padding: 8px; }
+        QPlainTextEdit, QTextBrowser { padding: 8px; }
+        QTextBrowser#answerText { font-size: 14px; border-color: %(border)s; padding: 9px 11px; }
+        QTextBrowser#answerText:focus { border-color: %(input_border)s; }
         QListWidget { border-color: %(border)s; padding: 4px; outline: none; }
         QListWidget::item { padding: 12px 10px; border-bottom: 1px solid %(border)s; }
+        QListWidget#delegationJobs::item { padding: 7px 10px; }
+        QListWidget#historyItems::item { padding: 0; }
+        QListWidget#historyItems::item:hover:!selected { background: %(hover)s; }
         QListWidget::item:selected { background: %(accent_light)s; color: %(text)s; border-radius: 5px; }
-        QLineEdit:focus, QPlainTextEdit:focus, QListWidget:focus, QComboBox:focus {
+        QLineEdit:focus, QPlainTextEdit:focus, QTextBrowser:focus, QListWidget:focus, QComboBox:focus {
             border: 1px solid %(accent)s;
         }
         QLineEdit:disabled, QPlainTextEdit:disabled, QListWidget:disabled, QComboBox:disabled {
@@ -196,9 +220,12 @@ def apply_theme(window: QWidget, appearance: str) -> None:
         QLabel#focusModelWarning { color: %(error)s; font-weight: 600; }
         QLabel#focusContext { background: %(next_bg)s; color: %(text)s; padding: 10px 12px; border-radius: 7px; }
         QLabel#focusOutcome {
-            background: %(positive_light)s; color: %(positive)s; padding: 11px 12px; border-radius: 7px;
+            background: %(badge)s; color: %(muted)s; padding: 11px 12px; border-radius: 7px;
             font-size: 14px; font-weight: 600;
         }
+        QLabel#focusOutcome[activity="direct_progress"] { background: %(positive_light)s; color: %(positive)s; }
+        QLabel#focusOutcome[activity="necessary_preparation"] { background: %(warning_light)s; color: %(warning)s; }
+        QLabel#focusOutcome[activity="optional_exploration"] { background: %(error_light)s; color: %(error)s; }
         QLabel#screenPreview {
             color: %(muted)s; background: %(surface)s; border: 1px solid %(border)s; border-radius: 8px;
             padding: 6px;

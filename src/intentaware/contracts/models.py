@@ -99,6 +99,8 @@ class DelegationJob:
     error: str | None = None
     completed_at: str | None = None
     delivered_at: str | None = None
+    search_provider: str | None = None
+    model: str | None = None
 
 
 @dataclass(frozen=True)

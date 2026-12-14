@@ -24,9 +24,9 @@ def open_window(app, tmp_path):
 
     windows = []
 
-    def open_session(**kwargs):
+    def open_session(*, show_experiments=False, **kwargs):
         session = DesktopSession(SQLiteStore(tmp_path / "ui.sqlite3"), **kwargs)
-        window = MainWindow(session)
+        window = MainWindow(session, show_experiments=show_experiments)
         windows.append(window)
         window.show()
         return window, session
@@ -94,7 +94,7 @@ def test_saved_detour_opens_delegation_with_note_and_protects_open_draft(open_wi
 
 
 def test_empty_goal_and_example_do_not_create_data(open_window):
-    window, session = open_window()
+    window, session = open_window(show_experiments=True)
     window.correction_button.click()
     window.goal_input.setText("  ")
     window.save_goal_button.click()
@@ -108,7 +108,7 @@ def test_empty_goal_and_example_do_not_create_data(open_window):
 
 
 def test_detour_editor_crud_and_recovery_controls(open_window):
-    window, session = open_window(condition=Condition.P)
+    window, session = open_window(condition=Condition.P, show_experiments=True)
     window.sample_button.click()
     window.save_goal_button.click()
     window.detours_nav.click()
@@ -151,7 +151,7 @@ def test_detour_editor_crud_and_recovery_controls(open_window):
 def test_memory_editor_preserves_draft_on_failed_storage_and_closes_on_task_switch(open_window, monkeypatch):
     import sqlite3
 
-    window, session = open_window()
+    window, session = open_window(show_experiments=True)
     window.sample_button.click()
     window.save_goal_button.click()
     window.detours_nav.click()
@@ -187,7 +187,7 @@ def test_deferred_job_keeps_window_responsive_and_hides_answer(open_window):
             release.wait(3)
             return DelegationResult(answer)
 
-    window, session = open_window(condition=Condition.D, delegator=ControlledDelegator())
+    window, session = open_window(condition=Condition.D, delegator=ControlledDelegator(), show_experiments=True)
     window.sample_button.click()
     window.save_goal_button.click()
     window.question_input.setText("何时交付？")

@@ -23,7 +23,7 @@ _DELIMITER = "｜"
 _SEPARATOR = re.compile(r"\s+[-—–|]\s+")
 _SUFFIX = re.compile(
     r"\s+[-—–|]\s+(?:Visual Studio Code|Code - Insiders|VSCodium|Cursor|"
-    r"Microsoft Word|Word|WPS Office|LibreOffice Writer|Adobe Acrobat(?: Reader)?|"
+    r"Microsoft Word|Word|(?:Microsoft )?PowerPoint|WPS Office|LibreOffice Writer|Adobe Acrobat(?: Reader)?|"
     r"SumatraPDF|Document Viewer|Evince|Okular|Google Chrome|Chromium|"
     r"Mozilla Firefox|Firefox|Microsoft Edge|Brave|Opera|Vivaldi)(?:\s*\[[^]]*\])?$",
     re.I,
@@ -36,7 +36,18 @@ _GENERIC = re.compile(
     r"新标签页|新建标签页|新建窗口|欢迎|设置|主页|首页|空白页)$", re.I,
 )
 _FILE_EXTENSION = re.compile(r"\.[a-z][a-z0-9]{0,9}$", re.I)
-_DOC_EXTENSION = re.compile(r"\.(?:docx?|odt|rtf)$", re.I)
+_DOC_EXTENSION = re.compile(r"\.(?:docx?|odt|rtf|pptx?)$", re.I)
+_DOCUMENT_APPS = {"winword", "word", "microsoft word", "wps", "libreoffice writer", "soffice",
+                  "powerpnt", "powerpoint", "microsoft powerpoint"}
+_BROWSERS = {"chrome", "google-chrome", "google chrome", "chromium", "chromium-browser",
+             "msedge", "microsoft edge", "firefox", "firefox-esr", "brave", "brave-browser",
+             "opera", "vivaldi"}
+_WEB_EDITOR = re.compile(r"\s+[-—–|]\s+Google (?:Docs|Slides)$", re.I)
+_REFERENCE_SUFFIX = re.compile(r"\s+[-—–|]\s+[\w. +#-]*\b(?:documentation|api reference)$", re.I)
+_DOCUMENT_NUMBER = re.compile(r"\b[a-z]*\d+\b")
+_READING_TASK = re.compile(r"^(?:阅读|审阅|通读|(?:read|reading|review|reviewing|study|studying)\b)", re.I)
+_ARXIV_PREFIX = re.compile(r"^\[(?:arxiv:)?\d{4}\.\d{4,5}(?:v\d+)?\]\s*", re.I)
+_COMMON_WORDS = {"all", "you", "your", "need", "are", "can", "what", "how", "why", "was", "has", "have"}
 _LEISURE = re.compile(r"刷短视频|搞笑|抖音|淘宝|京东|购物|打游戏|玩游戏|\b(?:netflix|youtube shorts|funny cats|shopping)\b", re.I)
 
 
@@ -68,19 +79,23 @@ def _details(snapshot: ActivitySnapshot) -> _WindowDetails:
     first = parts[0] if parts else ""
     if not _meaningful(first):
         return _WindowDetails()
-    if re.search(r"\.pdf(?:$|\s)", first, re.I) or app in {"acrord32", "acrobat", "sumatrapdf", "evince", "okular", "zathura", "org.gnome.evince"}:
-        subject = re.sub(r"\.pdf$", "", first, flags=re.I).strip()
-        return _WindowDetails("阅读", subject, first, "high") if _meaningful(subject) else _WindowDetails()
+    pdf = clean if app in _BROWSERS else first
+    if pdf.casefold().endswith(".pdf") or app in {"acrord32", "acrobat", "sumatrapdf", "evince", "okular", "zathura", "org.gnome.evince"}:
+        subject = re.sub(r"\.pdf$", "", pdf, flags=re.I).strip()
+        return _WindowDetails("阅读", subject, pdf, "high") if _meaningful(subject) else _WindowDetails()
     if app in {"code", "code-oss", "code-insiders", "visual studio code", "vscodium", "cursor"}:
         filename = first if _FILE_EXTENSION.search(first) else ""
         project = re.sub(r"\s*\[(?:SSH|WSL|Dev Container)[^]]*\]", "", parts[-1], flags=re.I).strip()
         if len(parts) > 1 and _meaningful(project):
             return _WindowDetails("开发", project, filename, "high" if filename else "medium")
         return _WindowDetails("开发", first, filename, "medium")
-    if app in {"winword", "word", "microsoft word", "wps", "libreoffice writer", "soffice"} or _DOC_EXTENSION.search(first):
-        subject = _DOC_EXTENSION.sub("", first).strip()
-        return _WindowDetails("写作", subject, first, "high") if _meaningful(subject) else _WindowDetails()
-    if app in {"chrome", "google-chrome", "google chrome", "chromium", "chromium-browser", "msedge", "microsoft edge", "firefox", "firefox-esr", "brave", "brave-browser", "opera", "vivaldi"}:
+    # A dash can be part of the document name. Only remove known editor suffixes.
+    # A search results tab mentioning a .docx is not an open document.
+    document = _WEB_EDITOR.sub("", clean) if app in _BROWSERS else clean
+    if app in _DOCUMENT_APPS or document != clean or _DOC_EXTENSION.search(document):
+        subject = _DOC_EXTENSION.sub("", document).strip()
+        return _WindowDetails("写作", subject, document, "high") if _meaningful(subject) else _WindowDetails()
+    if app in _BROWSERS:
         return _WindowDetails("浏览", first, confidence="medium")
     return _WindowDetails()
 
@@ -125,25 +140,78 @@ class LocalTaskRecognizer:
         )
 
 
-def _related(goal_text: str, details: _WindowDetails) -> bool:
-    if details.filename and len(details.filename) >= 4 and details.filename.casefold() in goal_text.casefold():
+def _window_topics(text: str) -> set[str]:
+    return topic_tokens(text.replace("_", " ")) - _COMMON_WORDS
+
+
+def _title_words(text: str) -> str:
+    return re.sub(r"[\W_]+", " ", text.casefold()).strip()
+
+
+def _contains_name(text: str, name: str) -> bool:
+    if re.search(r"[\u3400-\u9fff]", name):
+        return name.casefold() in text.casefold()
+    return f" {_title_words(name)} " in f" {_title_words(text)} "
+
+
+def _named_reading(goal: Goal, snapshot: ActivitySnapshot, details: _WindowDetails) -> bool:
+    if details.category not in {"阅读", "浏览"}:
+        return False
+    # Keep the entire tab title. Dropping the last segment could turn a search
+    # results page or a video about the paper into a match for the paper itself.
+    title = _SUFFIX.sub("", snapshot.window_title.strip())
+    title = re.sub(r"\.pdf$", "", _ARXIV_PREFIX.sub("", title), flags=re.I)
+    name = _title_words(title)
+    topics = _window_topics(name)
+    if not topics or (len(topics) < 2 and len(name.split()) < 3):
+        return False
+    task = _title_words(goal.title)
+    if _READING_TASK.match(goal.title.strip()) and f" {name} " in f" {task} ":
         return True
-    return bool(topic_tokens(goal_text) & topic_tokens(f"{details.subject} {details.filename}"))
+    return bool(_READING_TASK.match(goal.next_step.strip()) and (
+        name == task or f" {name} " in f" {_title_words(goal.next_step)} "
+    ))
+
+
+def _related(goal_text: str, details: _WindowDetails, *, task_title: str = "") -> bool:
+    if details.category == "写作":
+        if not _DOC_EXTENSION.search(details.filename) and not _window_topics(details.subject):
+            return False
+        # Q2 may be named in a comparison step while Q3 is the document to edit.
+        identifiers = _DOCUMENT_NUMBER.findall(_title_words(details.subject))
+        primary = _title_words(task_title)
+        target = primary if _DOCUMENT_NUMBER.search(primary) else _title_words(goal_text)
+        if not set(identifiers).issubset(target.split()):
+            return False
+    if len(details.filename) >= 4 and _contains_name(goal_text, details.filename):
+        # An explicit filename like main.py may exist in many open projects.
+        if details.category == "开发" and details.subject != details.filename:
+            return _contains_name(goal_text, details.subject)
+        return True
+    return bool(_window_topics(goal_text) & _window_topics(f"{details.subject} {details.filename}"))
 
 
 def classify_matching_foreground(snapshot: ActivitySnapshot, goal: Goal) -> Classification | None:
-    """Use local results only when a specific file or project matches the goal."""
+    """Use local results for a named file, project, reading task or reference."""
     if is_private_snapshot(snapshot):
         return None
     details = _details(snapshot)
-    if details.category not in {"开发", "写作", "阅读"} or details.confidence == "low":
-        return None
+    named_reading = _named_reading(goal, snapshot, details)
     goal_text = f"{goal.title} {goal.next_step}".casefold()
     subject = details.subject.casefold()
-    tokens = topic_tokens(subject) & topic_tokens(goal_text)
-    exact_name = len(subject) >= 5 and len(topic_tokens(subject)) > 0 and subject in goal_text
-    exact_file = len(details.filename) >= 6 and details.filename.casefold() in goal_text
-    if not (exact_name or exact_file or len(tokens) >= 3):
+    tokens = _window_topics(subject) & _window_topics(goal_text)
+    if details.category == "浏览":
+        # Match the actual subject before the site name. A mention elsewhere
+        # in a tab title (search results, videos, etc.) is insufficient.
+        title = _SUFFIX.sub("", snapshot.window_title.strip())
+        if not named_reading and not (tokens and _contains_name(goal_text, subject) and _REFERENCE_SUFFIX.search(title)):
+            return None
+    elif details.category in {"开发", "写作", "阅读"}:
+        exact_name = len(subject) >= 5 and bool(tokens) and _contains_name(goal_text, subject)
+        exact_file = len(details.filename) >= 6 and _contains_name(goal_text, details.filename)
+        if not (named_reading or exact_name or exact_file or len(tokens) >= 3):
+            return None
+    else:
         return None
     suggestion = LocalTaskRecognizer().infer(snapshot)
     answer = LocalActivityClassifier().classify(ActivityContext(goal, suggestion.activity))
@@ -164,7 +232,7 @@ class LocalActivityClassifier:
         details = _details(snapshot)
         next_step = context.goal.next_step.strip()
         suggestion = tr("对照当前下一步：{0}", next_step) if next_step else tr("补充一个具体的下一步，帮助判断活动与目标的关系。")
-        related = _related(f"{context.goal.title} {next_step}", details)
+        related = _related(f"{context.goal.title} {next_step}", details, task_title=context.goal.title)
         if related and details.confidence != "low":
             if details.category in {"开发", "写作"}:
                 return Classification(
@@ -172,7 +240,9 @@ class LocalActivityClassifier:
                     tr("本地规则：窗口中的项目或文件与当前目标相符，可能正在处理主线；未验证修改或实际进度。"),
                     suggestion,
                 )
-            if re.search(r"阅读|审阅|通读|\b(?:read|reading|review)\b", next_step, re.I) and _related(next_step, details):
+            if _named_reading(context.goal, snapshot, details) or (
+                re.search(r"阅读|审阅|通读|\b(?:read|reading|review)\b", next_step, re.I) and _related(next_step, details)
+            ):
                 return Classification(
                     ActivityLabel.DIRECT_PROGRESS,
                     tr("本地规则：窗口主题与设定的阅读下一步相符；未验证阅读进度。"), suggestion,

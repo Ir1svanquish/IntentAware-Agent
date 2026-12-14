@@ -2,9 +2,10 @@
 
 from base64 import b64encode
 from dataclasses import dataclass
+from hashlib import sha256
 from ntpath import basename
 
-from PySide6.QtCore import QBuffer, QIODevice, Qt
+from PySide6.QtCore import QBuffer, QIODevice, QRect, Qt
 from PySide6.QtGui import QImage
 
 from intentaware.contracts import ActivityLabel
@@ -61,6 +62,52 @@ class VisualAssessment:
     source: str = "vision"
 
 
+def view_key(context: tuple[str, str], image: QImage, indicator: QRect) -> bytes | None:
+    """Hash the foreground and exact display pixels, skipping the breathing lamp."""
+    if not all(context) or image.isNull():
+        return None
+    frame = image.convertToFormat(QImage.Format.Format_RGB32)
+    mask = indicator.intersected(frame.rect())
+    identity = (*context, frame.width(), frame.height(), mask.getRect())
+    digest = sha256(repr(identity).encode("utf-8"))
+    data = frame.constBits()
+    if mask.isEmpty():
+        digest.update(data)
+    else:
+        stride = frame.bytesPerLine()
+        start = 0
+        for row in range(mask.top(), mask.bottom() + 1):
+            digest.update(data[start:row * stride + mask.left() * 4])
+            start = row * stride + (mask.right() + 1) * 4
+        digest.update(data[start:])
+    return digest.digest()
+
+
+class RecentViews:
+    """One focus session's recent answers. No pixels or window titles as keys."""
+
+    def __init__(self) -> None:
+        self._items: dict[bytes, tuple[float, VisualAssessment]] = {}
+
+    def expire(self, now: float) -> None:
+        for key in list(self._items):
+            if now >= self._items[key][0]:
+                del self._items[key]
+
+    def __bool__(self) -> bool:
+        return bool(self._items)
+
+    def get(self, key: bytes | None) -> VisualAssessment | None:
+        return self._items[key][1] if key in self._items else None
+
+    def remember(self, key: bytes | None, result: VisualAssessment, now: float) -> None:
+        if key is None or result.label == ActivityLabel.UNCLEAR:
+            return
+        self._items[key] = (now + 90, result)
+        if len(self._items) > 6:
+            del self._items[next(iter(self._items))]
+
+
 def vision_config(base_url: str, model: str, key: str) -> LlmConfig:
     address = vision_endpoint(base_url)
     if not model.strip():
@@ -111,18 +158,45 @@ def assess_image(image: QImage, prompt: str, client: OpenAICompatibleClient) -> 
     return parse_assessment(data)
 
 
+FRAME_WIDTH, FRAME_HEIGHT = 96, 54
+
+
 def fingerprint(image: QImage) -> bytes:
-    small = image.scaled(96, 54, Qt.AspectRatioMode.IgnoreAspectRatio,
+    small = image.scaled(FRAME_WIDTH, FRAME_HEIGHT, Qt.AspectRatioMode.IgnoreAspectRatio,
                          Qt.TransformationMode.SmoothTransformation)
     return bytes(small.convertToFormat(QImage.Format.Format_RGB888).constBits())
 
 
 def changed_area(before: bytes, after: bytes) -> float:
     """Share of pixels whose strongest RGB channel moved by at least 40/255."""
+    if before == after:
+        return 0.0
     return sum(
-        max(abs(before[p + c] - after[p + c]) for c in range(3)) >= 40
-        for p in range(0, len(before), 3)
+        abs(r - r2) >= 40 or abs(g - g2) >= 40 or abs(b - b2) >= 40
+        for r, g, b, r2, g2, b2 in zip(before[::3], before[1::3], before[2::3],
+                                        after[::3], after[1::3], after[2::3])
     ) / (len(before) // 3)
+
+
+def _page_changed(before: bytes, after: bytes) -> bool:
+    """Detect redistributed text even when downsampling turns black type pale grey."""
+    if before == after or len(before) != FRAME_WIDTH * FRAME_HEIGHT * 3:
+        return False
+    # Use green as a brightness proxy. Text moves both ways across a wide
+    # area, unlike dimming the screen, a blinking caret or a small overlay.
+    lighter = darker = 0
+    tiles = [0] * 48  # 8 columns by 6 rows, 12 x 9 samples per tile.
+    for i, (old, new) in enumerate(zip(before[1::3], after[1::3])):
+        if new - old >= 16:
+            lighter += 1
+        elif old - new >= 16:
+            darker += 1
+        else:
+            continue
+        tiles[(i // FRAME_WIDTH // 9) * 8 + i % FRAME_WIDTH // 12] += 1
+    pixels = FRAME_WIDTH * FRAME_HEIGHT
+    return (min(lighter, darker) >= 0.02 * pixels and lighter + darker >= 0.06 * pixels
+            and sum(count >= 10 for count in tiles) >= 10)
 
 
 class ChangeGate:
@@ -133,6 +207,7 @@ class ChangeGate:
         self.candidate: bytes | None = None
         self.stable_since = 0.0
         self.last_trigger = float("-inf")
+        self._needs_refresh = False
 
     def pause(self) -> None:
         self.candidate = None
@@ -141,15 +216,28 @@ class ChangeGate:
         self.baseline = frame
         self.candidate = None
         self.last_trigger = now
+        self._needs_refresh = False
+
+    def reject_if_changed(self, frame: bytes) -> bool:
+        """Discard a stale response without bypassing the same-window cooldown."""
+        if self.baseline is None or not self._changed(self.baseline, frame):
+            return False
+        self.pause()
+        self._needs_refresh = True
+        return True
+
+    @staticmethod
+    def _changed(before: bytes, after: bytes, threshold: float = 0.22) -> bool:
+        return changed_area(before, after) >= threshold or _page_changed(before, after)
 
     def update(self, frame: bytes, now: float) -> bool:
         if self.baseline is None:
             self.baseline = frame
             return False
-        if changed_area(self.baseline, frame) < 0.22:
+        if not self._needs_refresh and not self._changed(self.baseline, frame):
             self.pause()
             return False
-        if self.candidate is None or changed_area(self.candidate, frame) > 0.04:
+        if self.candidate is None or self._changed(self.candidate, frame, threshold=0.04):
             self.candidate = frame
             self.stable_since = now
             return False

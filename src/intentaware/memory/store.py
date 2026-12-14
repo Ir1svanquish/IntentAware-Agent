@@ -11,7 +11,9 @@ from tempfile import NamedTemporaryFile
 from urllib.parse import urlsplit
 
 from intentaware.localization import tr
-from intentaware.contracts import Condition, Detour, ExperimentEvent, Goal, Progress
+from intentaware.contracts import (
+    Condition, DelegationJob, DelegationResult, Detour, ExperimentEvent, Goal, JobStatus, Progress, Source,
+)
 
 
 _SCHEMA = """
@@ -46,6 +48,21 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY NOT NULL,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS delegation_history (
+    id TEXT PRIMARY KEY NOT NULL,
+    goal_id TEXT NOT NULL REFERENCES goals(id),
+    condition TEXT NOT NULL CHECK(condition IN ('I', 'D')),
+    created_at TEXT NOT NULL,
+    completed_at TEXT NOT NULL,
+    delivered_at TEXT,
+    question TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    sources TEXT NOT NULL,
+    model TEXT,
+    search_provider TEXT
+);
+CREATE INDEX IF NOT EXISTS history_by_goal ON delegation_history(goal_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS history_by_time ON delegation_history(created_at DESC);
 """
 
 
@@ -186,6 +203,65 @@ class SQLiteStore:
     def remove_detour(self, detour_id: str) -> None:
         with self.transaction():
             self._db.execute("DELETE FROM detours WHERE id = ?", (detour_id,))
+
+    def save_answer(self, job: DelegationJob, result: DelegationResult, completed_at: str,
+                    delivered_at: str | None) -> None:
+        """Store only successful answers, separately from exportable experiment events."""
+        sources = json.dumps([asdict(source) for source in result.sources], ensure_ascii=False)
+        with self.transaction():
+            self._db.execute(
+                """INSERT INTO delegation_history
+                   (id, goal_id, condition, created_at, completed_at, delivered_at,
+                    question, answer, sources, model, search_provider)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (job.id, job.goal_id, job.condition.value, job.created_at, completed_at, delivered_at,
+                 job.question, result.answer, sources, job.model, job.search_provider),
+            )
+
+    def deliver_answer(self, job_id: str, delivered_at: str) -> None:
+        with self.transaction():
+            self._db.execute("UPDATE delegation_history SET delivered_at = ? WHERE id = ? AND delivered_at IS NULL",
+                             (delivered_at, job_id))
+
+    def remove_answer(self, job_id: str, *, pending: bool = False) -> None:
+        with self.transaction():
+            self._db.execute("DELETE FROM delegation_history WHERE id = ? AND (delivered_at IS NULL) = ?",
+                             (job_id, pending))
+
+    @staticmethod
+    def _answer(row: sqlite3.Row) -> DelegationJob:
+        sources = tuple(Source(**item) for item in json.loads(row["sources"]))
+        return DelegationJob(
+            id=row["id"], goal_id=row["goal_id"], condition=Condition(row["condition"]),
+            status=JobStatus.READY if row["delivered_at"] is None else JobStatus.DELIVERED,
+            question=row["question"], created_at=row["created_at"], completed_at=row["completed_at"],
+            delivered_at=row["delivered_at"], model=row["model"], search_provider=row["search_provider"],
+            result=DelegationResult(row["answer"], sources),
+        )
+
+    def restore_answers(self, goal_id: str) -> list[DelegationJob]:
+        # Pending answers must never fall off the recent-items limit.
+        rows = self._db.execute(
+            """SELECT * FROM delegation_history WHERE goal_id = ? AND
+               (delivered_at IS NULL OR id IN (
+                   SELECT id FROM delegation_history WHERE goal_id = ? AND delivered_at IS NOT NULL
+                   ORDER BY created_at DESC, rowid DESC LIMIT 5
+               )) ORDER BY created_at, rowid""", (goal_id, goal_id)
+        )
+        return [self._answer(row) for row in rows]
+
+    def answer_history(self, query: str = "", *, limit: int = 30,
+                       offset: int = 0) -> list[tuple[DelegationJob, str]]:
+        """Search delivered records only. A search must never reveal a pending answer."""
+        rows = self._db.execute(
+            """SELECT h.*, g.title FROM delegation_history h JOIN goals g ON g.id = h.goal_id
+               WHERE h.delivered_at IS NOT NULL AND (? = '' OR instr(lower(h.question), lower(?))
+                   OR instr(lower(h.answer), lower(?)) OR instr(lower(g.title), lower(?))
+                   OR instr(lower(h.model), lower(?)))
+               ORDER BY h.created_at DESC, h.rowid DESC LIMIT ? OFFSET ?""",
+            (query, query, query, query, query, limit, offset),
+        )
+        return [(self._answer(row), row["title"]) for row in rows]
 
     def append_event(self, event: ExperimentEvent) -> None:
         with self.transaction():

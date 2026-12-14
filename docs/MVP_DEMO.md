@@ -6,7 +6,7 @@
 
 ## Windows 64 位便携版
 
-按 [Windows 下载步骤](../README.md#windows-64-位)从 GitHub Actions 下载 **IntentAware-Windows-x64.zip** 并完整解压。打开 `IntentAware` 文件夹，双击 `IntentAware.exe` 即可试用工作台。移动程序时保留整个文件夹，包括 `_internal`。
+按 [Windows 下载步骤](../README.zh-CN.md#windows-64-位)从 GitHub Actions 下载 **IntentAware-Windows-x64.zip** 并完整解压。打开 `IntentAware` 文件夹，双击 `IntentAware.exe` 即可试用工作台。移动程序时保留整个文件夹，包括 `_internal`。
 
 要加载离线示例，在 `IntentAware.exe` 所在文件夹打开 PowerShell。
 
@@ -16,7 +16,7 @@
 
 ## 从源码运行
 
-按[源码安装步骤](../README.md#从源码运行)安装后，在仓库根目录用虚拟环境里的 Python 运行以下命令。
+按[源码安装步骤](../README.zh-CN.md#从源码运行)安装后，在仓库根目录用虚拟环境里的 Python 运行以下命令。
 
 ```bash
 python -m intentaware --lang zh --demo --condition D --data-dir ./demo-mvp

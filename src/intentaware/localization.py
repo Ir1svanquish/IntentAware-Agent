@@ -2,15 +2,16 @@
 
 from intentaware.translations_en import ENGLISH
 
-DEFAULT_LANGUAGE = "zh"
+DEFAULT_LANGUAGE = "en"
 LANGUAGE_SETTING = "language"
-LANGUAGES = ("zh", "en")
-_language = DEFAULT_LANGUAGE
+LANGUAGES = ("en", "zh")
+# Standalone library calls retain the source language until the launcher selects a locale.
+_language = "zh"
 
 
 def set_language(language: str) -> None:
     global _language
-    _language = "en" if language == "en" else DEFAULT_LANGUAGE
+    _language = language if language in LANGUAGES else DEFAULT_LANGUAGE
 
 
 def get_language() -> str:

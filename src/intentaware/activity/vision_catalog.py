@@ -19,6 +19,7 @@ class ModelChoice:
     id: str
     name: str
     supports_images: bool | None = False
+    supports_web_search: bool | None = None
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -46,10 +47,26 @@ def _options(rows: list[dict], id_key: str) -> list[ModelChoice]:
             name = name if isinstance(name, str) and name else identifier
             modalities = _modalities(row)
             supports_images = "image" in modalities if modalities is not None else None
-            choices.setdefault(identifier, ModelChoice(identifier, name, supports_images))
+            choices.setdefault(identifier, ModelChoice(identifier, name, supports_images, _web_search(row)))
     if not choices:
         raise NlpResponseError(tr("没有返回可选模型。"))
     return list(choices.values())
+
+
+def _web_search(row: dict) -> bool | None:
+    # Most compatible /models responses only contain an id. Missing metadata is inconclusive.
+    capabilities = row.get("capabilities")
+    if isinstance(capabilities, dict):
+        tools = capabilities.get("server_tools")
+        if isinstance(tools, dict):
+            capabilities = tools
+        search = capabilities.get("web_search")
+        if isinstance(search, dict):
+            search = search.get("supported")
+        if isinstance(search, bool):
+            return search
+    value = row.get("supports_web_search")
+    return value if isinstance(value, bool) else None
 
 
 def _modalities(row: dict) -> list | None:

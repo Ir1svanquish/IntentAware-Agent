@@ -110,9 +110,14 @@ def check_codex_login(executable: Path) -> None:
 
 def codex_command(executable: Path, folder: str, model: str, *, web_search: bool) -> list[str]:
     search = "live" if web_search else "disabled"
+    # Each request starts a fresh process, so WebSocket fallback cannot carry over
+    # to the next request. Use HTTPS directly for these one-shot requests. Leave
+    # the host and credentials to the installed CLI's OpenAI login.
     return [
         str(executable), "exec", "--ignore-user-config", "--ignore-rules",
         "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only",
+        "-c", 'model_provider="ia_https"',
+        "-c", 'model_providers.ia_https={name="OpenAI",wire_api="responses",requires_openai_auth=true,supports_websockets=false}',
         "-c", 'approval_policy="never"', "-c", f'web_search="{search}"',
         "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "apps",
         "--disable", "plugins", "--disable", "hooks", "--disable", "memories",

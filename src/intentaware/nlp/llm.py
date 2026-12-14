@@ -48,7 +48,7 @@ class OpenAICompatibleClient:
     ):
         self.config = config
         self.model = config.model
-        self._transport = transport or _post_json
+        self._transport = transport or post_json
         self._sleep = sleep
         # 当前调用收到的用量与耗时，供实验报告使用。
         self.last_usage: dict[str, int] = {}
@@ -161,7 +161,8 @@ class _NoRedirect(urlrequest.HTTPRedirectHandler):
         return None
 
 
-def _post_json(url: str, payload: dict, headers: dict, timeout: float) -> bytes:
+def post_json(url: str, payload: dict, headers: dict, timeout: float) -> bytes:
+    """POST to the requested model service without forwarding credentials on redirects."""
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     request = urlrequest.Request(url, data=body, headers=headers, method="POST")
     with urlrequest.build_opener(_NoRedirect).open(request, timeout=timeout) as response:

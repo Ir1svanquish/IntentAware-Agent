@@ -17,4 +17,4 @@ Observation uses native Windows APIs or Linux X11 `xprop`. Automatic observation
 
 Reusing a data directory restores tasks, progress, detours, and pause/exclusion preferences. Delegation jobs are actionable only in the current study run; running jobs are not resumed after restarting.
 
-[Run, extend, and test the app (Chinese)](../../docs/GETTING_STARTED.md) · [Home](../../README.en.md) · [Claim work](../../docs/WORKSTREAMS.md)
+[Windows user guide](../../docs/GETTING_STARTED.en.md) · [Home](../../README.md) · [Claim work](../../docs/WORKSTREAMS.md)

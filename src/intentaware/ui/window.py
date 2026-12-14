@@ -10,9 +10,9 @@ from sqlite3 import Error as SQLiteError
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QCloseEvent, QColor, QKeySequence
+from PySide6.QtGui import QCloseEvent, QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QKeySequenceEdit,
+    QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QKeySequenceEdit,
     QLabel, QLineEdit, QMessageBox,
     QListWidget, QListWidgetItem, QMainWindow, QPlainTextEdit, QPushButton,
     QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
@@ -29,14 +29,16 @@ from intentaware.delegation import (
     DelegationDraft, DelegationError, LiveDelegator, LlmRequestFormulator, LocalRequestFormulator,
 )
 from intentaware.delegation.codex import CodexDelegator
-from intentaware.delegation.compatible import CompatibleDelegator
+from intentaware.delegation.compatible import CompatibleDelegator, SEARCH_UNSUPPORTED
 from intentaware.delegation.demo import DEMO_QUESTION
 from intentaware.memory.resume import recovery_key, recovery_text
 from intentaware.model_service import load_model_services, save_model_service
 from intentaware.nlp import LlmActivityClassifier, NlpError
 
+from .answer_view import AnswerView, SEARCH_MODES, answer_text
+from .history import HistoryDialog
 from .icons import ICON_COLOR, icon
-from .theme import APPEARANCE_SETTING, apply_application_appearance, apply_theme
+from .theme import APPEARANCE_SETTING, apply_application_appearance, apply_theme, set_activity_text
 from .vision_model_dialog import VisionModelDialog
 
 if TYPE_CHECKING:
@@ -87,14 +89,7 @@ EVENT_NAMES = {
 UI_ERRORS = (ValueError, RuntimeError, SQLiteError, OSError, DelegationError, NlpError)
 ROW_ID = Qt.ItemDataRole.UserRole
 CODEX_IMAGE_ROLE = int(Qt.ItemDataRole.UserRole) + 1
-WORKBENCH, DETOURS, DELEGATION, EXPERIMENTS, SETTINGS = range(5)
-PAGES = (
-    ("工作台", "workspace"),
-    ("支线与恢复", "detours"),
-    ("委托", "delegation"),
-    ("实验与记录", "experiment"),
-    ("设置", "settings"),
-)
+WORKBENCH, DETOURS, DELEGATION, SETTINGS, EXPERIMENTS = range(5)
 
 
 def _label(text: str = "", role: str = "", *, wrap: bool = False) -> QLabel:
@@ -183,7 +178,41 @@ def _sync_rows(widget: QListWidget, rows: list[tuple[str, str]], select: str | N
                     break
 
 
+class _QuestionInput(QPlainTextEdit):
+    """Wrap a question in the narrow focus panel while retaining Enter to submit."""
+
+    returnPressed = Signal()
+
+    def __init__(self, placeholder: str):
+        super().__init__(placeholderText=placeholder)
+        self.setTabChangesFocus(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.document().setDocumentMargin(0)
+        self.document().documentLayout().documentSizeChanged.connect(self._fit_lines)
+        self._fit_lines()
+
+    def _fit_lines(self) -> None:
+        lines = min(5, max(1, self.document().lineCount()))
+        self.setFixedHeight(max(40, lines * self.fontMetrics().lineSpacing() + 22))
+
+    def text(self) -> str:
+        return self.toPlainText()
+
+    def setText(self, text: str) -> None:
+        self.setPlainText(text)
+
+    def keyPressEvent(self, event) -> None:
+        if (event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                and not event.modifiers() & Qt.KeyboardModifier.ShiftModifier):
+            event.accept()
+            if not event.isAutoRepeat():
+                self.returnPressed.emit()
+            return
+        super().keyPressEvent(event)
+
+
 class MainWindow(QMainWindow):
+    delegation_changed = Signal()
     vision_panel_requested = Signal()
     vision_allowlist_changed = Signal(list)
     vision_mode_changed = Signal(int)
@@ -196,11 +225,13 @@ class MainWindow(QMainWindow):
     appearance_changed = Signal(str)
 
     def __init__(self, session: "DesktopSession", monitor: "TaskMonitor | None" = None,
-                 demo: bool = False, formulator=None, *, vision_mode: bool = False) -> None:
+                 demo: bool = False, formulator=None, *, vision_mode: bool = False,
+                 show_experiments: bool = False) -> None:
         super().__init__()
         self.session = session
         self.monitor = monitor
         self.demo = demo
+        self.show_experiments = demo or show_experiments
         self.vision_mode = vision_mode
         self.appearance = "dark" if session.store.get_setting(APPEARANCE_SETTING) == "dark" else "light"
         self._visual_result: tuple[tuple[str, str, str], VisualAssessment] | None = None
@@ -232,6 +263,7 @@ class MainWindow(QMainWindow):
         self._recorded_distraction_prompt = None
         self._manual_observation_key: tuple[str, str] | None = None
         self._editing_goal = False
+        self._return_to_delegation = False
         self._exclusions_dirty = False
         self._editing_detour_id: str | None = None
         self._detour_editor_goal_id: str | None = None
@@ -256,13 +288,22 @@ class MainWindow(QMainWindow):
             self._load_codex_models()
 
     def _build(self) -> None:
+        pages = [
+            ("工作台", "workspace", self._build_workbench),
+            ("支线与恢复", "detours", self._build_detours),
+            ("委托", "delegation", self._build_delegation),
+            ("设置", "settings", self._build_settings),
+        ]
+        if self.show_experiments:
+            pages.append(("实验与记录", "experiment", self._build_experiments))
+        self.page_titles = [tr(title) for title, _, _ in pages]
         root = QWidget()
         root.setObjectName("workbench")
         layout = QHBoxLayout(root)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         self.setCentralWidget(root)
-        layout.addWidget(self._build_sidebar())
+        layout.addWidget(self._build_sidebar([glyph for _, glyph, _ in pages]))
 
         content = QVBoxLayout()
         self.page_layout = content
@@ -287,8 +328,7 @@ class MainWindow(QMainWindow):
         content.addWidget(header)
 
         self.pages = QStackedWidget()
-        for builder in (self._build_workbench, self._build_detours, self._build_delegation,
-                        self._build_experiments, self._build_settings):
+        for _, _, builder in pages:
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
             scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -350,7 +390,7 @@ class MainWindow(QMainWindow):
         if checked:
             self.vision_mode_changed.emit(index)
 
-    def _build_sidebar(self) -> QFrame:
+    def _build_sidebar(self, glyphs: list[str]) -> QFrame:
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
         sidebar.setFixedWidth(232 if get_language() == "en" else 204)
@@ -379,8 +419,7 @@ class MainWindow(QMainWindow):
         layout.addSpacing(5)
         self.nav_group = QButtonGroup(self)
         self.nav_buttons = []
-        for index, (title, glyph) in enumerate(PAGES):
-            title = tr(title)
+        for index, (title, glyph) in enumerate(zip(self.page_titles, glyphs)):
             button = QPushButton("  " + title.replace("&", "&&"))
             button.setProperty("nav", True)
             button.setCheckable(True)
@@ -391,15 +430,15 @@ class MainWindow(QMainWindow):
             button.clicked.connect(lambda checked=False, index=index: self._show_page(index))
             self.nav_group.addButton(button, index)
             self.nav_buttons.append(button)
-            if index == EXPERIMENTS:
+            if index == SETTINGS:
                 layout.addSpacing(24)
                 section = _label(tr("    偏好与工具"))
                 section.setObjectName("sidebarSection")
                 layout.addWidget(section)
                 layout.addSpacing(5)
             layout.addWidget(button)
-        (self.workbench_nav, self.detours_nav, self.delegation_nav,
-         self.experiment_nav, self.settings_nav) = self.nav_buttons
+        self.workbench_nav, self.detours_nav, self.delegation_nav, self.settings_nav = self.nav_buttons[:4]
+        self.experiment_nav = self.nav_group.button(EXPERIMENTS)
         layout.addStretch()
         return sidebar
 
@@ -629,17 +668,33 @@ class MainWindow(QMainWindow):
 
     def _build_delegation(self) -> QWidget:
         page, layout = self._page()
+        layout.setSpacing(12)
+        layout.setContentsMargins(28, 0, 28, 8)
         self.delegation_unavailable = _label(tr("当前条件未启用委托。可在“实验与记录”中切换到 I 或 D。"), "notice", wrap=True)
         layout.addWidget(self.delegation_unavailable)
         panel, delegation = _card()
+        self.request_panel = panel
+        delegation.setContentsMargins(18, 14, 18, 14)
+        delegation.setSpacing(8)
         heading = QHBoxLayout()
-        heading.addWidget(_label(tr("交给后台的问题"), "heading"))
-        heading.addStretch()
+        self.delegation_heading = _label(role="heading", wrap=True)
+        heading.addWidget(self.delegation_heading, 1)
         provider_name = tr("公开检索 · LLM") if self._uses_live_delegator else tr("离线演示")
         self.delegation_badge = _label("Codex" if self._configurable_delegation else provider_name, "badge")
         if self._uses_live_delegator or self._configurable_delegation:
             self.delegation_badge.setProperty("tone", "accent")
         heading.addWidget(self.delegation_badge)
+        self.search_mode = QComboBox()
+        self.search_mode.setAccessibleName(tr("委托检索方式"))
+        for mode, caption in SEARCH_MODES.items():
+            self.search_mode.addItem(tr(caption), mode)
+        self.search_mode.currentIndexChanged.connect(self._change_search_mode)
+        self.search_mode.hide()
+        heading.addWidget(self.search_mode)
+        self.history_button = _button(tr("历史"), self._open_history, glyph="history")
+        self.history_button.setToolTip(tr("委托历史"))
+        self.history_button.setAccessibleName(tr("委托历史"))
+        heading.addWidget(self.history_button)
         delegation.addLayout(heading)
         self.delegation_mode_hint = _label(
             tr("先整理可编辑请求，确认后再检索最多两份公开来源。")
@@ -665,17 +720,17 @@ class MainWindow(QMainWindow):
                 "muted", wrap=True,
             ))
         controls = QHBoxLayout()
-        self.question_input = QLineEdit(placeholderText=tr("例如：被打断后，怎样更快恢复当前任务？"))
+        self.question_input = _QuestionInput(tr("例如：被打断后，怎样更快恢复当前任务？"))
         self.question_input.setAccessibleName(tr("委托问题"))
         self.question_input.returnPressed.connect(self._submit)
         controls.addWidget(self.question_input, 1)
+        self.set_delegation_goal_button = _button(tr("设置主任务"), self._set_delegation_goal, primary=True)
+        controls.addWidget(self.set_delegation_goal_button)
         self.formulate_button = _button(
             tr("用模型整理") if self._draft_executor is not None else tr("整理请求"), self._formulate
         )
-        self.formulate_button.setVisible(not self._configurable_delegation)
         controls.addWidget(self.formulate_button)
         self.submit_button = _button(tr("提交委托"), self._submit, primary=True)
-        self.submit_button.setVisible(not self._uses_live_delegator)
         controls.addWidget(self.submit_button)
         delegation.addLayout(controls)
 
@@ -724,33 +779,53 @@ class MainWindow(QMainWindow):
         delegation.addWidget(self.draft_editor)
 
         self.job_list = QListWidget()
+        self.job_list.setObjectName("delegationJobs")
         self.job_list.setAccessibleName(tr("委托列表"))
-        self.job_list.setFixedHeight(112)
         self.job_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.job_list.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.job_list.currentItemChanged.connect(self._refresh_job_result)
         delegation.addWidget(self.job_list)
-        self.job_empty = _label(tr("还没有委托。提交一个问题后，可以继续在其他页面工作。"), "muted", wrap=True)
-        delegation.addWidget(self.job_empty)
         layout.addWidget(panel)
-        panel, result = _card(tr("答案与交付"))
-        self.job_result = QPlainTextEdit(readOnly=True, placeholderText=tr("选择一项委托查看状态，已交付的答案会显示在这里。"))
-        self.job_result.setAccessibleName(tr("委托结果"))
-        self.job_result.setMinimumHeight(136)
+        self.result_panel, result = _card()
+        result.setContentsMargins(18, 12, 18, 14)
+        result.setSpacing(8)
+        toolbar = QHBoxLayout()
+        self.answer_heading = _label(tr("答案与交付"), "heading", wrap=True)
+        toolbar.addWidget(self.answer_heading, 1)
+        self.read_answer_button = _button(tr("展开阅读"), quiet=True)
+        self.read_answer_button.setCheckable(True)
+        self.read_answer_button.toggled.connect(self._set_reading)
+        self.exit_reading = QShortcut(QKeySequence(Qt.Key.Key_Escape), self.result_panel)
+        self.exit_reading.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.exit_reading.setEnabled(False)
+        self.exit_reading.activated.connect(lambda: self.read_answer_button.setChecked(False))
+        toolbar.addWidget(self.read_answer_button)
+        self.reveal_button = _button(tr("提前查看"), self._reveal, quiet=True)
+        self.cancel_button = _button(tr("取消委托"), self._cancel)
+        self.copy_answer_button = _button(tr("复制答案"), self._copy_answer)
+        self.edit_failed_button = _button(tr("重新编辑"), self._edit_failed_question)
+        for button in (self.reveal_button, self.cancel_button, self.copy_answer_button, self.edit_failed_button):
+            toolbar.addWidget(button)
+        result.addLayout(toolbar)
+        self.answer_details = _label(role="muted", wrap=True)
+        self.answer_details.hide()
+        result.addWidget(self.answer_details)
+        self.job_result = AnswerView()
+        self.job_result.open_failed.connect(lambda message: self._status(message, error=True))
+        self.job_result.setMinimumHeight(86)
+        self.job_result.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
+        self.job_status = _label(role="muted", wrap=True)
+        result.addWidget(self.job_status)
+        result.addWidget(self.job_result, 1)
         actions = QHBoxLayout()
         self.checkpoint_label_input = QLineEdit(placeholderText=tr("可选节点说明，例如：写完本段"))
         self.checkpoint_label_input.setAccessibleName(tr("检查点说明"))
         actions.addWidget(self.checkpoint_label_input, 1)
         self.checkpoint_button = _button(tr("到达检查点"), self._checkpoint, primary=True)
-        self.reveal_button = _button(tr("提前查看"), self._reveal)
-        self.cancel_button = _button(tr("取消委托"), self._cancel)
         actions.addWidget(self.checkpoint_button)
-        actions.addWidget(self.reveal_button)
-        actions.addWidget(self.cancel_button)
         result.addLayout(actions)
-        result.addWidget(self.job_result)
-        layout.addWidget(panel)
-        layout.addStretch()
+        layout.addWidget(self.result_panel, 1)
+        layout.addStretch(0)
         return page
 
     def _build_experiments(self) -> QWidget:
@@ -797,8 +872,8 @@ class MainWindow(QMainWindow):
             self._build_codex_settings(layout)
         panel, language = _card(tr("语言"))
         self.language_combo = QComboBox()
-        self.language_combo.addItem("简体中文", "zh")
         self.language_combo.addItem("English", "en")
+        self.language_combo.addItem(tr("简体中文"), "zh")
         self.language_combo.setCurrentIndex(self.language_combo.findData(get_language()))
         self.language_combo.activated.connect(self._save_language)
         _field(language, tr("界面语言"), self.language_combo)
@@ -813,6 +888,13 @@ class MainWindow(QMainWindow):
         self.appearance_combo.currentIndexChanged.connect(self._save_appearance)
         _field(appearance, tr("界面主题"), self.appearance_combo)
         layout.addWidget(panel)
+        if self.session.history_available and not self.show_experiments:
+            panel, history = _card(tr("委托历史"))
+            self.save_delegations = QCheckBox(tr("在本机保存已完成的委托"))
+            self.save_delegations.setChecked(self.session.keep_history)
+            self.save_delegations.clicked.connect(self._change_history_setting)
+            history.addWidget(self.save_delegations)
+            layout.addWidget(panel)
         if self.vision_mode:
             self._build_vision_settings(layout)
             return page
@@ -850,6 +932,23 @@ class MainWindow(QMainWindow):
         layout.addWidget(privacy)
         layout.addStretch()
         return page
+
+    def _change_history_setting(self, enabled: bool) -> None:
+        try:
+            self.session.set_history_enabled(enabled)
+        except SQLiteError:
+            self.save_delegations.setChecked(self.session.keep_history)
+            self._status(tr("无法保存委托历史设置。"), error=True)
+        else:
+            self._status(tr("已开启本机委托历史。") if enabled else tr("不再保存新答案。已有记录已保留。"))
+
+    def _open_history(self) -> None:
+        if not self.session.history_available or self.show_experiments:
+            return
+        dialog = HistoryDialog(self.pages.window(), self.session, self.appearance)
+        dialog.exec()
+        dialog.deleteLater()
+        self._refresh_jobs()
 
     def _build_model_settings(self, layout) -> None:
         self.model_service_panel, controls = _card(tr("AI 模型"))
@@ -1039,15 +1138,40 @@ class MainWindow(QMainWindow):
             return not backend.config.requires_key or bool(backend.config.api_key)
         return not isinstance(backend, CodexDelegator) or bool(backend.model)
 
+    def _change_search_mode(self) -> None:
+        backend = self.session.delegator
+        if isinstance(backend, CompatibleDelegator):
+            # Already submitted jobs keep their original, immutable backend.
+            self.session.delegator = replace(backend, search=self.search_mode.currentData())
+            self._update_model_delegation()
+            if self.status_label.text() == tr(SEARCH_UNSUPPORTED):
+                self._status()
+            self._refresh()
+
     def _update_model_delegation(self) -> None:
-        compatible = isinstance(self.session.delegator, CompatibleDelegator)
+        backend = self.session.delegator
+        compatible = isinstance(backend, CompatibleDelegator)
         ready = self._delegation_model_ready()
-        self.delegation_badge.setText(tr("AI 助手") if compatible else "Codex")
+        mode = backend.search if compatible else "off"
+        with QSignalBlocker(self.search_mode):
+            self.search_mode.setCurrentIndex(self.search_mode.findData(mode))
+        self.search_mode.setVisible(compatible and ready)
+        self.delegation_badge.setVisible(not (compatible and ready))
+        self.delegation_badge.setText(tr("AI 助手") if compatible or not ready else "Codex")
         self.configure_model_button.setVisible(not ready)
         self.configure_codex_button.setVisible(not compatible and not ready)
-        self.delegation_mode_hint.setText(tr("提交时只发送你输入的委托内容。") if ready else
-                                          tr("请先配置委托模型。"))
-        self.delegation_mode_hint.setProperty("role", "muted" if ready else "error")
+        hint = {
+            "off": tr("提交时只发送你输入的委托内容。"),
+            "native": tr("由模型服务搜索并返回来源，可能额外计费。"),
+            "public": tr("问题会发给 DuckDuckGo，必要时转至维基百科。模型会收到网页摘录。"),
+        }
+        unsupported = compatible and backend.search_unavailable
+        if unsupported:
+            hint["native"] = tr(SEARCH_UNSUPPORTED)
+        if ready and mode == "off" and backend.model:
+            hint["off"] = tr("委托模型") + " · " + backend.model
+        _preview(self.delegation_mode_hint, hint[mode] if ready else tr("请先配置委托模型。"))
+        self.delegation_mode_hint.setProperty("role", "muted" if ready and not unsupported else "error")
         self.delegation_mode_hint.style().unpolish(self.delegation_mode_hint)
         self.delegation_mode_hint.style().polish(self.delegation_mode_hint)
 
@@ -1154,11 +1278,20 @@ class MainWindow(QMainWindow):
         apply_application_appearance(appearance)
         apply_theme(self, appearance)
         self.appearance_changed.emit(appearance)
+        job = self._selected_job()
+        if job and job.status == JobStatus.DELIVERED and job.result:
+            self.job_result.link_sources(job)
 
     def _show_page(self, index: int) -> None:
+        if index != WORKBENCH:
+            self._return_to_delegation = False
         self.pages.setCurrentIndex(index)
+        if index == DELEGATION:
+            self.delegation_changed.emit()
+        else:
+            self.read_answer_button.setChecked(False)
         self.nav_buttons[index].setChecked(True)
-        self.page_title.setText(tr(PAGES[index][0]))
+        self.page_title.setText(self.page_titles[index])
 
     def _load_goal(self) -> None:
         if self._editing_goal:
@@ -1194,7 +1327,12 @@ class MainWindow(QMainWindow):
         self._status(message or "")
         return True
 
+    def _set_delegation_goal(self) -> None:
+        self._edit_goal()
+        self._return_to_delegation = True
+
     def _edit_goal(self) -> None:
+        self._return_to_delegation = False
         self._show_page(WORKBENCH)
         self._load_goal()
         self._editing_goal = True
@@ -1215,6 +1353,9 @@ class MainWindow(QMainWindow):
         self._refresh_task()
         self.correction_button.setFocus()
         QTimer.singleShot(0, lambda: self.pages.widget(WORKBENCH).verticalScrollBar().setValue(0))
+        if self._return_to_delegation:
+            self._show_page(DELEGATION)
+            self.question_input.setFocus()
 
     def _fill_sample(self) -> None:
         self._edit_goal()
@@ -1374,6 +1515,7 @@ class MainWindow(QMainWindow):
             item = self.session.add_detour(self._detour_activity(manual=manual))
             self._show_page(DETOURS)
             _sync_rows(self.detour_list, self._detour_rows(), select=item.id)
+            self.pages.widget(DETOURS).verticalScrollBar().setValue(0)
             return tr("已暂存这条活动，可以继续主任务。")
         self._perform(add)
 
@@ -1438,6 +1580,7 @@ class MainWindow(QMainWindow):
             self._cancel_detour_edit()
             self._refresh()
             _sync_rows(self.detour_list, self._detour_rows(), select=item.id)
+            self.pages.widget(DETOURS).verticalScrollBar().setValue(0)
             return tr("已保存支线笔记、链接和用途。")
         if not self._perform(save):
             self.detour_error.setText(self.status_label.text())
@@ -1480,21 +1623,26 @@ class MainWindow(QMainWindow):
         self._perform(toggle)
 
     def _submit(self) -> None:
+        if self.session.delegation_enabled and not self.session.goal:
+            self._set_delegation_goal()
+            return
         if self._uses_live_delegator:
             self._formulate()
             return
 
-        def submit() -> str:
+        def submit() -> None:
             if not self._delegation_model_ready():
                 raise ValueError(tr("请先配置委托模型。"))
+            if isinstance(self.session.delegator, CompatibleDelegator) and self.session.delegator.search_unavailable:
+                raise ValueError(tr(SEARCH_UNSUPPORTED))
             job = self.session.submit_delegation(self.question_input.text())
             self.question_input.clear()
+            if self.search_mode.currentData() == "public":
+                # Permission to share this question with an external search engine is per request.
+                self.search_mode.setCurrentIndex(0)
             self._cancel_draft()
             self._show_page(DELEGATION)
             self._refresh_jobs(job.id)
-            if self._configurable_delegation:
-                return tr("委托已提交，后台处理期间可以继续工作。")
-            return tr("已提交离线演示委托，后台处理期间可以继续工作。")
         self._perform(submit)
 
     def _apply_draft(self, draft: DelegationDraft) -> None:
@@ -1639,14 +1787,16 @@ class MainWindow(QMainWindow):
     def _refresh(self) -> None:
         memory, delegation = self.session.memory_enabled, self.session.delegation_enabled
         pending, has_goal = self.session.analysis_pending, self.session.goal is not None
-        self._sync_condition()
+        if self.show_experiments:
+            self._sync_condition()
+            self.sample_button.setEnabled(not pending)
+            self.effective_edit_button.setEnabled(has_goal)
         self._refresh_task()
         self._refresh_monitor()
         self._refresh_activity()
         self._refresh_classification()
         self.analyze_button.setEnabled(has_goal and not pending)
         self.activity_input.setEnabled(not pending)
-        self.sample_button.setEnabled(not pending)
         active_jobs = any(job.status in (JobStatus.RUNNING, JobStatus.READY) for job in self.session.jobs)
         self.adopt_suggestion_button.setEnabled(not pending and not active_jobs)
         self.adopt_suggestion_button.setToolTip(tr("先完成或取消待交付的委托，再切换主任务。") if active_jobs else "")
@@ -1660,16 +1810,24 @@ class MainWindow(QMainWindow):
             self._cancel_draft()
         drafting = self._draft_future is not None
         can_draft = delegation and has_goal and not drafting
-        self.question_input.setEnabled(can_draft)
+        self.question_input.setEnabled(delegation and not drafting)
+        self.search_mode.setEnabled(delegation and not drafting)
+        _preview(self.delegation_heading, tr("主任务 · {0}", self.session.goal.title)
+                 if has_goal else tr("交给后台的问题"), 46)
+        self.set_delegation_goal_button.setVisible(delegation and not has_goal)
+        self.formulate_button.setVisible(has_goal and not self._configurable_delegation)
+        self.submit_button.setVisible(has_goal and not self._uses_live_delegator)
         self.formulate_button.setEnabled(can_draft and not self._configurable_delegation)
-        self.submit_button.setEnabled(can_draft and not self._uses_live_delegator and self._delegation_model_ready())
+        backend = self.session.delegator
+        unsupported = isinstance(backend, CompatibleDelegator) and backend.search_unavailable
+        self.submit_button.setEnabled(can_draft and not self._uses_live_delegator
+                                      and self._delegation_model_ready() and not unsupported)
         for field in (self.draft_question_input, self.draft_scope_input, self.draft_output_input,
                       self.clarification_input, self.apply_clarification_button):
             field.setEnabled(can_draft)
         self.confirm_draft_button.setEnabled(can_draft and self._draft is not None)
         self.checkpoint_label_input.setEnabled(delegation and has_goal)
         self.checkpoint_button.setEnabled(delegation and has_goal)
-        self.effective_edit_button.setEnabled(has_goal)
         self.detour_unavailable.setVisible(not memory)
         self.delegation_unavailable.setVisible(not delegation)
 
@@ -1694,6 +1852,8 @@ class MainWindow(QMainWindow):
         self._refresh_events()
 
     def _refresh_events(self) -> None:
+        if not self.show_experiments:
+            return
         _sync_rows(self.event_list, [
             (event.id, f"{datetime.fromisoformat(event.occurred_at):%H:%M:%S}     {event.condition.value}     "
                        f"{tr(EVENT_NAMES.get(event.name, event.name))}")
@@ -1835,13 +1995,16 @@ class MainWindow(QMainWindow):
         )
         if self._distraction_prompt is None:
             self._recorded_distraction_prompt = None
+        label = None
         if self.session.analysis_pending and activity:
             title, text = tr("正在判断关联"), tr("正在对照当前主任务，稍后会在这里给出判断。")
         elif current:
+            label = result.label
             title = tr(CLASSIFICATIONS[result.label])
             source = tr("手动补充 · ") if manual_context and self.monitor else ""
             text = tr("{0}{1}\n\n建议：{2}", source, result.reason, result.suggested_next_step)
         elif visual is not None:
+            label = visual.label
             title = tr(CLASSIFICATIONS[visual.label])
             text = tr("标题线索：{0}", visual.evidence) if visual.source == "foreground" else tr("可见依据：{0}", visual.evidence)
         elif self.monitor and not activity and self.session.goal is not None:
@@ -1852,7 +2015,7 @@ class MainWindow(QMainWindow):
             title = tr("等待活动线索") if not activity else tr("还需要一些线索")
             text = (tr(ANALYSIS_HINT) if self.monitor or self.vision_mode
                     else tr("补充当前活动并分析后，会在这里给出判断。"))
-        self.classification_title.setText(title)
+        set_activity_text(self.classification_title, title, label)
         _preview(self.classification_label, text, 1200)
         if self.session.analysis_pending and manual_context:
             manual_text = tr("正在判断补充的活动…")
@@ -1898,36 +2061,107 @@ class MainWindow(QMainWindow):
 
     def _refresh_jobs(self, select: str | None = None) -> None:
         jobs = self.session.jobs if self.session.delegation_enabled else []
-        rows = [
-            (job.id, f"{tr(JOB_STATES[job.status])}   {DelegationDraft.parse_question(job.question).question}")
-            for job in reversed(jobs)
-        ]
+        self.history_button.setVisible(self.session.history_available and not self.show_experiments)
+        rows = []
+        for job in reversed(jobs):
+            status = tr(JOB_STATES[job.status])
+            if job.search_provider in SEARCH_MODES:
+                status += " · " + tr(SEARCH_MODES[job.search_provider])
+            if job.id in self.session.restored_ids:
+                stamp = datetime.fromisoformat(job.created_at).astimezone().strftime("%m-%d")
+                status = stamp + "   " + status
+            rows.append((job.id, f"{status}   {DelegationDraft.parse_question(job.question).question}"))
+        if jobs and not select and _selected_id(self.job_list) not in {job.id for job in jobs}:
+            select = next((j.id for j in reversed(jobs) if j.status == JobStatus.READY), jobs[-1].id)
         _sync_rows(self.job_list, rows, select)
         self.job_list.setVisible(bool(jobs))
-        self.job_empty.setVisible(not jobs)
+        if jobs:
+            self.job_list.setFixedHeight(min(2, len(jobs)) * self.job_list.sizeHintForRow(0) + 12)
+        self._update_checkpoint_actions()
+        self.result_panel.setVisible(self.session.delegation_enabled and self.session.goal is not None
+                                     and (bool(jobs) or self.show_experiments))
         self._refresh_job_result()
 
-    def _refresh_job_result(self) -> None:
+    def _update_checkpoint_actions(self) -> None:
+        available = self.show_experiments or any(
+            j.status in (JobStatus.RUNNING, JobStatus.READY) for j in self.session.jobs
+        )
+        visible = available and not self.read_answer_button.isChecked()
+        self.checkpoint_label_input.setVisible(visible)
+        self.checkpoint_button.setVisible(visible)
+
+    def _set_reading(self, expanded: bool) -> None:
+        job = self._selected_job()
+        self.request_panel.setVisible(not expanded)
+        self._update_checkpoint_actions()
+        self.exit_reading.setEnabled(expanded)
+        self.read_answer_button.setText(tr("返回列表") if expanded else tr("展开阅读"))
+        if expanded and job:
+            _preview(self.answer_heading, DelegationDraft.parse_question(job.question).question, 64)
+            mode = tr(SEARCH_MODES[job.search_provider]) if job.search_provider in SEARCH_MODES else ""
+            _preview(self.answer_details, " · ".join(part for part in (mode, job.model) if part))
+            self.answer_details.setVisible(bool(self.answer_details.text()))
+            self.job_result.setFocus()
+        else:
+            _preview(self.answer_heading, tr("答案与交付"))
+            self.answer_details.hide()
+            if self.job_list.isVisible():
+                self.job_list.setFocus()
+
+    def _selected_job(self) -> DelegationJob | None:
         selected = _selected_id(self.job_list)
-        job = next((job for job in self.session.jobs if job.id == selected), None)
+        return next((job for job in self.session.jobs if job.id == selected), None)
+
+    def _refresh_job_result(self) -> None:
+        job = self._selected_job()
         ready = job is not None and job.status == JobStatus.READY
         running = job is not None and job.status == JobStatus.RUNNING
-        self.reveal_button.setEnabled(ready)
-        self.cancel_button.setEnabled(ready or running)
-        text = self._job_text(job)
-        if self.job_result.toPlainText() != text:
-            self.job_result.setPlainText(text)
+        delivered = job is not None and job.status == JobStatus.DELIVERED and job.result is not None
+        failed = job is not None and job.status == JobStatus.FAILED
+        if not delivered:
+            self.read_answer_button.setChecked(False)
+        self.read_answer_button.setVisible(delivered)
+        for button, available in ((self.reveal_button, ready), (self.cancel_button, ready or running),
+                                  (self.copy_answer_button, delivered),
+                                  (self.edit_failed_button, failed and self._configurable_delegation)):
+            button.setEnabled(available)
+            button.setVisible(available)
+        self.job_status.setVisible(not delivered)
+        role = "error" if failed else "muted"
+        if self.job_status.property("role") != role:
+            self.job_status.setProperty("role", role)
+            self.job_status.style().unpolish(self.job_status)
+            self.job_status.style().polish(self.job_status)
+        self.job_result.setVisible(delivered)
+        self.result_panel.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding if delivered else QSizePolicy.Policy.Maximum
+        )
+        self.job_status.setText("" if delivered else self._job_status_text(job) or tr("还没有委托。"))
+        self.job_result.display(job)
+        self.delegation_changed.emit()
+
+    def _edit_failed_question(self) -> None:
+        job = self._selected_job()
+        if job is None or job.status != JobStatus.FAILED:
+            return
+        if self.question_input.text().strip() and self.question_input.text() != job.question:
+            self._status(tr("输入框里还有未提交的问题。请先保存或清空。"), error=True)
+            return
+        self.question_input.setText(job.question)
+        self.question_input.setFocus()
+        self.pages.widget(DELEGATION).ensureWidgetVisible(self.question_input)
+        self._status()
+
+    def _copy_answer(self) -> None:
+        job = self._selected_job()
+        if job and job.status == JobStatus.DELIVERED and job.result:
+            QApplication.clipboard().setText(answer_text(job))
+            self._status(tr("答案和来源已复制。") if job.result.sources else tr("答案已复制。"))
 
     @staticmethod
-    def _job_text(job: DelegationJob | None) -> str:
+    def _job_status_text(job: DelegationJob | None) -> str:
         if not job:
             return ""
-        if job.status == JobStatus.DELIVERED and job.result:
-            sources = "\n".join(
-                tr("[来源 {0}] {1}\n{2}", index, source.title, source.url)
-                for index, source in enumerate(job.result.sources, start=1)
-            )
-            return tr("{0}\n\n来源\n{1}", job.result.answer, sources) if sources else job.result.answer
         if job.status == JobStatus.READY:
             return tr("答案已就绪。到达检查点后交付，也可以提前查看。")
         if job.status == JobStatus.FAILED:

@@ -35,6 +35,7 @@ class LlmConfig:
     temperature: float = 0.0
     use_json_mode: bool = True
     requires_key: bool = False
+    supports_web_search: bool | None = None
 
     @property
     def endpoint(self) -> str:

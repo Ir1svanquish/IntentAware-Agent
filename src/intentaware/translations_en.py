@@ -6,6 +6,9 @@ ENGLISH = {
     "专注指示灯": "Focus signal",
     "可能分神": "Possible detour",
     "正在分析": "Analyzing",
+    "正在分析 · {0}秒": "Analyzing {0}s",
+    "重试分析": "Retry analysis",
+    "缺少 API key": "API key needed",
     "专注监测": "Monitoring",
     "手动待命": "Manual",
     "专注推进": "On task",
@@ -66,7 +69,7 @@ ENGLISH = {
     "无法确认 Codex 登录状态。请在 Codex 中登录后重试。": "Could not confirm your Codex sign-in. Sign in to Codex and try again.",
     "Codex 未返回可读取的委托答案。": "Codex did not return a readable answer.",
     "Codex 模型": "Codex model",
-    "选择 Codex 模型": "Choose a Codex model",
+    "选择 Codex 模型": "Choose Codex model",
     "请先在设置中选择 Codex 模型。": "Choose a Codex model in Settings.",
     "{0} · 支持图片": "{0} · Image support",
     "{0} · 仅文本": "{0} · Text only",
@@ -84,7 +87,7 @@ ENGLISH = {
     "AI 助手": "AI assistant",
     "模型": "Model",
     "委托模型": "Delegation model",
-    "配置委托模型": "Configure delegation model",
+    "配置委托模型": "Set up model",
     "配置视觉模型": "Configure vision model",
     "也用于后台委托": "Also use for delegation",
     "也用于视觉识别": "Also use for screen recognition",
@@ -94,7 +97,7 @@ ENGLISH = {
     "{0} · 需要 API key": "{0} · API key required",
     "请输入模型名称。": "Enter a model ID.",
     "已保存模型配置。": "Model configuration saved.",
-    "请先配置委托模型。": "Configure a delegation model first.",
+    "请先配置委托模型。": "No model configured.",
     "请在设置中为此模型服务重新输入 API key。": "Re-enter this model service's API key in Settings.",
     "模型服务鉴权失败（HTTP {0}），请检查 API key。": "Model service authentication failed (HTTP {0}). Check the API key.",
     "无法连接模型服务，请检查地址和网络。": "Could not reach the model service. Check the address and network connection.",
@@ -104,7 +107,56 @@ ENGLISH = {
     "委托已提交，后台处理期间可以继续工作。": "Delegation submitted. You can keep working while it runs.",
     "支持支线、恢复和 AI 委托；委托完成后立即显示答案。": "Save detours, resume work, and delegate to the AI assistant. See answers when ready.",
     "支持支线、恢复和 AI 委托；答案在到达检查点后显示。": "Save detours, resume work, and delegate to the AI assistant. See answers at a checkpoint.",
-    "提交时只发送你输入的委托内容。": "Submitting sends the request you enter to Codex.",
+    "提交时只发送你输入的委托内容。": "Only the request you enter is sent to the assistant.",
+    "委托检索方式": "Search mode",
+    "普通问答": "Direct answer",
+    "模型联网": "Model search",
+    "该模型不支持原生联网，可改用“网页检索”或“普通问答”。":
+        "This model does not support built-in search. Select Web search or Direct answer.",
+    "网页检索": "Web search",
+    "重新编辑": "Edit request",
+    "历史": "History",
+    "委托历史": "Delegation history",
+    "上一页": "Previous",
+    "下一页": "Next",
+    "搜索任务、问题、答案或模型": "Search tasks, answers or models",
+    "在本机保存已完成的委托": "Save completed requests on this device",
+    "已开启本机委托历史。": "Local delegation history enabled.",
+    "不再保存新答案。已有记录已保留。": "New answers will no longer be saved. Existing history is preserved.",
+    "无法保存委托历史设置。": "Could not save history preferences.",
+    "无法读取委托历史。": "Could not load delegation history.",
+    "没有匹配的记录": "No matching requests",
+    "还没有已交付的委托": "No delivered answers yet",
+    "删除委托记录": "Delete saved request",
+    "确定从本机删除这条问题、答案和来源吗？此操作无法撤销。":
+        "Delete this question, answer and its sources from this device? This cannot be undone.",
+    "无法删除委托记录。": "Could not delete this request.",
+    "展开阅读": "Expand",
+    "返回列表": "Back to list",
+    "收起": "Collapse",
+    "收起悬浮窗 (Esc)": "Collapse panel (Esc)",
+    "{0} 条委托可查看": "Requests ready to view · {0}",
+    "{0} 条委托失败": "Failed requests · {0}",
+    "{0} 条委托处理中": "Requests in progress · {0}",
+    "支持原生联网": "Built-in search",
+    "支持图片": "Image input",
+    "仅文本": "Text only",
+    "不支持原生联网": "No built-in search",
+    "原生联网能力未声明": "Search support unknown",
+    "已读取 {0} 个模型": "Loaded {0} models",
+    "由模型服务搜索并返回来源，可能额外计费。": "The model provider searches and cites sources. Extra fees may apply.",
+    "问题会发给 DuckDuckGo，必要时转至维基百科。模型会收到网页摘录。":
+        "DuckDuckGo and, if needed, Wikipedia receive the question. The model receives page excerpts.",
+    "模型或接口未接受联网请求（HTTP {0}），请检查模型名称或改用“网页检索”。":
+        "The model or API rejected search (HTTP {0}). Check the model name or select Web search.",
+    "模型联网超时，请稍后重试。": "Model search timed out. Please try again later.",
+    "模型联网失败，请检查服务权限或改用“网页检索”。": "Model search failed. Check service permissions or select Web search.",
+    "模型不支持联网或未返回来源，请改用“网页检索”或“普通问答”。":
+        "Search is unsupported or no sources were returned. Try Web search or Direct answer.",
+    "仅显示前两条来源，部分内容未附链接。": "Only the first two sources are shown. Some claims have no link here.",
+    "输入框里还有未提交的问题。请先保存或清空。": "Save or clear your current draft before editing this request.",
+    "{0} [来源 {1}]": "{0} [Source {1}]",
+    "[来源 {0}]": "[Source {0}]",
     "已保存的 Codex 模型未出现在列表中，请重新选择。": "Your saved Codex model is missing from the list. Choose an available model.",
     "已保存 Codex 模型。": "Codex model saved.",
     "已提交给 Codex，后台处理期间可以继续工作。": "Submitted to Codex. You can keep working while it runs.",
@@ -189,7 +241,7 @@ ENGLISH = {
     "用模拟窗口演示自动流程，不读取真实活动": "Use a simulated window to demonstrate the workflow without observing real activity",
     "以暂停自动识别的状态启动，可在界面开启": "Start with recognition paused. You can enable it in the workbench",
     "本地数据目录；演示默认使用独立的 demo 子目录": "Local data directory. The demo defaults to a separate demo subdirectory",
-    "实验条件，默认 D": "Experiment condition (default: D)",
+    "显示实验与记录并指定条件。日常模式默认使用 D。": "Show Experiments & Logs and set the condition. Daily use defaults to D.",
     "活动分类器：local 使用本地规则（默认），llm 调用 INTENTAWARE_LLM_* 配置的兼容服务": (
         "Activity classifier. local uses local rules; llm uses an endpoint configured with "
         "INTENTAWARE_LLM_*"
@@ -414,12 +466,10 @@ ENGLISH = {
     "对照当前下一步：{0}": "Compare with the current next step: {0}",
     "补充一个具体的下一步，帮助判断活动与目标的关系。": "Add a concrete next step to help assess how this activity relates to your goal.",
     "本地规则：窗口中的项目或文件与当前目标相符，可能正在处理主线；未验证修改或实际进度。": (
-        "Local rules: The project or file in this window matches your current goal. You may be "
-        "working on the main task, but actual edits and progress have not been verified."
+        "The project or file matches your current task."
     ),
     "本地规则：窗口主题与设定的阅读下一步相符；未验证阅读进度。": (
-        "Local rules: The window topic matches your planned reading step. Reading progress has not "
-        "been verified."
+        "The window title matches your reading task."
     ),
     "本地规则：页面或文档主题与当前目标相符，可能是在查阅所需资料；未验证具体用途。": (
         "Local rules: The page or document topic matches your current goal. You may be gathering "
@@ -539,7 +589,8 @@ ENGLISH = {
     "忽略本条提示": "Dismiss this suggestion",
     "暂停恢复提示": "Pause suggestions",
     "当前条件未启用委托。可在“实验与记录”中切换到 I 或 D。": "Delegation is unavailable in this condition. Switch to I or D in Experiments & Logs.",
-    "交给后台的问题": "Question for the background worker",
+    "交给后台的问题": "Ask a question",
+    "主任务 · {0}": "Main task · {0}",
     "公开检索 · LLM": "Online search · LLM",
     "离线演示": "Offline demo",
     "先整理可编辑请求，确认后再检索最多两份公开来源。": (
@@ -551,7 +602,7 @@ ENGLISH = {
         "Selecting Draft with model or pressing Enter sends the question to the configured model. Any"
         " clarification you submit is also sent."
     ),
-    "例如：被打断后，怎样更快恢复当前任务？": "For example: How can I get back on task after an interruption?",
+    "例如：被打断后，怎样更快恢复当前任务？": "What would you like to look up?",
     "委托问题": "Delegation question",
     "用模型整理": "Draft with model",
     "整理请求": "Prepare request",
@@ -570,7 +621,12 @@ ENGLISH = {
     "确认并提交委托": "Confirm and submit",
     "取消整理": "Cancel draft",
     "委托列表": "Delegation list",
-    "还没有委托。提交一个问题后，可以继续在其他页面工作。": "No requests yet. Submit a question and continue working on other pages.",
+    "设置主任务": "Set main task",
+    "还没有委托。": "No requests yet.",
+    "复制答案": "Copy answer",
+    "答案和来源已复制。": "Answer and sources copied.",
+    "答案已复制。": "Answer copied.",
+    "无法打开来源链接。": "Could not open the source link.",
     "答案与交付": "Results and delivery",
     "选择一项委托查看状态，已交付的答案会显示在这里。": "Select a request to check its status. Delivered results will appear here.",
     "委托结果": "Delegation result",

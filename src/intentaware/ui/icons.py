@@ -6,6 +6,7 @@ from PySide6.QtSvg import QSvgRenderer
 
 
 PATHS = {
+    "history": '<path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2"/>',
     "workspace": '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M9 9v12"/>',
     "detours": '<path d="M7 3v12a5 5 0 0 0 10 0V9M13 13l4-4 4 4"/><circle cx="7" cy="5" r="2"/>',
     "delegation": '<path d="M21 11a8 8 0 0 1-8 8H5l-3 3V11a9 9 0 0 1 18-4"/><path d="m14 4 3 3 5-5M6 11h7M6 15h4"/>',

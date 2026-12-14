@@ -50,7 +50,9 @@ def load_model_services(store) -> dict[str, LlmConfig]:
             config = model_service_config(row["base_url"], row["model"], key)
         except ValueError:
             continue
-        services[role] = replace(config, requires_key=bool(row.get("requires_key")))
+        search = row.get("supports_web_search")
+        services[role] = replace(config, requires_key=bool(row.get("requires_key")),
+                                 supports_web_search=search if isinstance(search, bool) else None)
     return services
 
 
@@ -62,6 +64,8 @@ def save_model_service(store, config: LlmConfig | None, roles: tuple[str, ...]) 
             saved.pop(role, None)
     else:
         entry = {"base_url": config.base_url, "model": config.model, "requires_key": config.requires_key}
+        if config.supports_web_search is not None:
+            entry["supports_web_search"] = config.supports_web_search
         if config.api_key and sys.platform == "win32":
             entry["encrypted_key"] = _protect_windows(config.api_key.encode()).hex()
         for role in roles:

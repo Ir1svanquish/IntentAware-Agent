@@ -29,7 +29,8 @@ def main(argv: list[str] | None = None) -> int:
     modes.add_argument("--manual", action="store_true", help=tr("以暂停自动识别的状态启动，可在界面开启"))
     modes.add_argument("--vision-preview", action="store_true", help=tr("打开 Windows 视觉识别试用"))
     parser.add_argument("--data-dir", type=Path, help=tr("本地数据目录；演示默认使用独立的 demo 子目录"))
-    parser.add_argument("--condition", choices=("G", "P", "I", "D"), default="D", help=tr("实验条件，默认 D"))
+    parser.add_argument("--condition", choices=("G", "P", "I", "D"),
+                        help=tr("显示实验与记录并指定条件。日常模式默认使用 D。"))
     parser.add_argument(
         "--classifier", choices=("local", "llm"), default="local",
         help=tr("活动分类器：local 使用本地规则（默认），llm 调用 INTENTAWARE_LLM_* 配置的兼容服务"),
@@ -177,7 +178,8 @@ def _run_workbench(app, args: argparse.Namespace, data_dir: Path, store) -> int:
     try:
         session = DesktopSession(
             store, classifier=classifier, delegator=delegator,
-            condition=Condition(args.condition), demo_mode=args.demo,
+            condition=Condition(args.condition or "D"), demo_mode=args.demo,
+            allow_history=args.condition is None and args.delegator != "demo",
         )
         monitor = None if args.vision_preview else TaskMonitor(
             session, DemoObserver() if args.demo else None,
@@ -188,7 +190,7 @@ def _run_workbench(app, args: argparse.Namespace, data_dir: Path, store) -> int:
         QMessageBox.critical(None, tr("无法启动"), tr("无法打开本地数据目录：\n{0}\n\n{1}", data_dir, exc))
         return 1
     window = MainWindow(session, monitor=monitor, demo=args.demo, formulator=formulator,
-                        vision_mode=args.vision_preview)
+                        vision_mode=args.vision_preview, show_experiments=args.condition is not None)
     if monitor is not None:
         app.aboutToQuit.connect(monitor.close)
     app.aboutToQuit.connect(session.close)

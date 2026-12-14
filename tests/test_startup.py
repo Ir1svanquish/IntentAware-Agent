@@ -1,6 +1,7 @@
 """Exercise the real desktop startup in separate processes."""
 
 from contextlib import closing
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -46,6 +47,58 @@ QMessageBox.warning = print_dialog
 QMessageBox.critical = print_dialog
 sys.exit(main(args))
 """
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows desktop entry point")
+@pytest.mark.parametrize("options, condition, experiments, focus", [
+    ([], "D", False, True),
+    (["--condition", "D"], "D", True, True),
+    (["--condition", "G"], "G", True, True),
+    (["--demo"], "D", True, False),
+    (["--manual"], "D", False, False),
+])
+def test_windows_launcher_modes(tmp_path, options, condition, experiments, focus):
+    root = Path(__file__).resolve().parents[1]
+    probe = """
+import json, runpy, sys
+from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QApplication
+from intentaware.ui.vision_preview import VisionPreview
+from intentaware.ui.window import MainWindow, SETTINGS
+
+def inspect_window(app):
+    window = next(w for w in app.topLevelWidgets() if isinstance(w, MainWindow))
+    assert window.language_combo.currentData() == "en"
+    panel = next((w for w in app.topLevelWidgets() if isinstance(w, VisionPreview)), None)
+    study = window.experiment_nav is not None
+    assert window.pages.count() == len(window.nav_buttons) == 4 + int(study)
+    if study:
+        window.experiment_nav.click()
+        assert window.condition_combo.isVisible()
+    if panel is not None:
+        assert panel.navigation.count() == window.pages.count() + 1
+        window.showMinimized()
+        app.processEvents()
+        assert panel.indicator.isVisible() and not panel.auto
+        panel._open_model_settings()
+        assert window.pages.currentIndex() == SETTINGS
+        panel._restore()
+        assert not panel.indicator.isVisible()
+    print(json.dumps([window.session.condition.value, study, panel is not None]))
+    window.close()
+    return 0
+
+QSettings.value = lambda self, key, default, **kwargs: default
+QApplication.exec = inspect_window
+runpy.run_path("scripts/windows_entry.py", run_name="__main__")
+"""
+    env = {**os.environ, "PYTHONPATH": str(root / "src"), "QT_QPA_PLATFORM": "offscreen"}
+    run = subprocess.run(
+        [sys.executable, "-c", probe, "--data-dir", str(tmp_path), *options],
+        cwd=root, env=env, capture_output=True, timeout=20,
+    )
+    assert run.returncode == 0, run.stderr
+    assert json.loads(run.stdout) == [condition, experiments, focus]
 
 
 @pytest.mark.parametrize("shutdown", ["normal", "forced"])

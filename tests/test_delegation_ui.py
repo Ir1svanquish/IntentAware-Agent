@@ -4,7 +4,8 @@ import time
 from threading import Event
 
 import pytest
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QTimer, Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -29,7 +30,31 @@ def _wait_until(predicate):
     assert predicate(), "timed out waiting for Qt event loop"
 
 
-def test_delegation_formulate_clarify_confirm_and_checkpoint_delivery(app, tmp_path):
+def test_delegation_keeps_unsent_question_when_setting_a_goal(app, tmp_path):
+    session = DesktopSession(SQLiteStore(tmp_path / "first.sqlite3"), condition=Condition.D)
+    window = MainWindow(session)
+    window.show()
+    try:
+        window.delegation_nav.click()
+        question = "这个工具支持哪些格式？"
+        window.question_input.setText(question)
+        assert window.set_delegation_goal_button.isVisible()
+        QTest.keyClick(window.question_input, Qt.Key.Key_Return)
+        assert window.correction_editor.isVisible()
+        window.save_goal_button.click()
+        assert window.correction_error.isVisible()
+        window.goal_input.setText("整理工具对比表")
+        window.save_goal_button.click()
+        assert window.delegation_nav.isChecked()
+        assert "整理工具对比表" in window.delegation_heading.text()
+        assert not window.set_delegation_goal_button.isVisible()
+        assert window.question_input.text() == question
+        assert not session.jobs
+    finally:
+        window.close()
+
+
+def test_delegation_formulate_clarify_confirm_and_checkpoint_delivery(app, tmp_path, monkeypatch):
     docs = [
         RetrievedDocument(
             source_id="S1",
@@ -81,12 +106,25 @@ def test_delegation_formulate_clarify_confirm_and_checkpoint_delivery(app, tmp_p
         _wait_until(lambda: job.status != JobStatus.RUNNING)
         assert job.status == JobStatus.READY
         assert "个人使用免费" not in window.job_result.toPlainText()
+        assert not window.copy_answer_button.isVisible()
+        assert not window.job_result.document().find("https://obsidian.md/pricing").hasSelection()
 
         window.checkpoint_label_input.setText("写完工具对比表")
         window.checkpoint_button.click()
         assert job.status == JobStatus.DELIVERED
         assert "个人使用免费" in window.job_result.toPlainText()
         assert "https://obsidian.md/pricing" in window.job_result.toPlainText()
+        assert window.copy_answer_button.isVisible()
+        assert not window.reveal_button.isVisible() and not window.cancel_button.isVisible()
+        window.copy_answer_button.click()
+        assert app.clipboard().text() == window.job_result.toPlainText()
+        link = window.job_result.document().find("https://obsidian.md/pricing")
+        assert link.charFormat().anchorHref() == "https://obsidian.md/pricing"
+        opened = []
+        monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url.toString()) or True)
+        for target in ("file:///local/path", "javascript:alert(1)", "https://user@host", link.charFormat().anchorHref()):
+            window.job_result.anchorClicked.emit(QUrl(target))
+        assert opened == ["https://obsidian.md/pricing"]
         assert window.checkpoint_label_input.text() == ""
         assert any(
             e.name == "checkpoint_reached" and e.details.get("has_label") is True

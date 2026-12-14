@@ -101,6 +101,12 @@ class FocusIndicator(QWidget):
             QPushButton:hover { background: #30483b; border-color: #618873; }
             QPushButton:focus { border-color: #9bd6b9; }
             QPushButton:pressed { background: #3b5647; }
+            QLabel#requestCount {
+                color: #122c22; background: #9ee6bf; border-radius: 9px;
+                border: 1px solid #1b2420; font-size: 11px; font-weight: 700;
+            }
+            QLabel#requestCount[state="failed"] { background: #f6ca82; }
+            QLabel#requestCount[state="running"] { background: #bed3c9; }
         """)
         card = QFrame(objectName="focusSignal")
         row = QHBoxLayout(card)
@@ -137,6 +143,36 @@ class FocusIndicator(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(card)
+        self.request_count = QLabel(self, objectName="requestCount")
+        self.request_count.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.request_count.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.request_count.setFixedSize(18, 18)
+        self.request_count.hide()
+
+    def set_delegation_notice(self, state: str, count: int) -> None:
+        """Provide a quiet update without replacing the lamp's focus state."""
+        title = tr("提交委托")
+        if state == "ready":
+            title = tr("{0} 条委托可查看", count)
+        elif state == "failed":
+            title = tr("{0} 条委托失败", count)
+        elif state == "running":
+            title = tr("{0} 条委托处理中", count)
+        self.delegation_button.setToolTip(title)
+        self.delegation_button.setAccessibleName(title)
+        badge = self.request_count
+        if badge.property("state") != state:
+            badge.setProperty("state", state)
+            badge.style().unpolish(badge)
+            badge.style().polish(badge)
+        badge.setText({"failed": "!", "running": "…"}.get(state, str(count) if count < 10 else "9+"))
+        badge.setVisible(bool(count))
+        if count:
+            self._position_notice()
+
+    def _position_notice(self) -> None:
+        corner = self.delegation_button.mapTo(self, self.delegation_button.rect().topRight())
+        self.request_count.move(corner - QPoint(10, 8))
 
     def _shortcut_button(self, glyph: str, title: str) -> QPushButton:
         button = QPushButton(self)
@@ -150,6 +186,7 @@ class FocusIndicator(QWidget):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        self._position_notice()
         self.breath.start()
 
     def hideEvent(self, event) -> None:

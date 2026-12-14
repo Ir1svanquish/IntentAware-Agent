@@ -7,30 +7,31 @@ import sys
 from threading import Event
 from time import monotonic
 
-from PySide6.QtCore import QEvent, QPoint, QSignalBlocker, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QRect, QSignalBlocker, QSize, Qt, QTimer
 from PySide6.QtGui import QImage, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
+    QPushButton, QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from intentaware.activity.vision import (
     ALERT_SETTING, AUTO_REQUEST_INTERVAL, VISION_ALLOWED_APPS, ChangeGate, ForegroundGate, IdleWatch,
-    VisualAssessment, alert_preferences, analysis_prompt, assess_image, automatic_model_image,
-    fingerprint, model_analysis_prompt, vision_app_key,
+    RecentViews, VisualAssessment, alert_preferences, analysis_prompt, assess_image, automatic_model_image,
+    fingerprint, model_analysis_prompt, view_key, vision_app_key,
 )
 from intentaware.activity.models import CaptureResult
+from intentaware.activity.observer import is_private_snapshot
 from intentaware.activity.vision_codex import CodexVision
 from intentaware.codex_cli import find_codex_executable
-from intentaware.contracts import ActivityLabel
+from intentaware.contracts import ActivityLabel, JobStatus
 from intentaware.localization import tr
 from intentaware.nlp.errors import NlpError
 from intentaware.nlp.llm import OpenAICompatibleClient
 from intentaware.nlp.local import classify_matching_foreground
 
 from .focus_indicator import FocusIndicator
-from .theme import apply_theme
-from .window import CLASSIFICATIONS, DELEGATION, PAGES, SETTINGS, WORKBENCH
+from .theme import apply_theme, set_activity_text
+from .window import CLASSIFICATIONS, DELEGATION, SETTINGS, WORKBENCH
 
 
 INDICATOR_POSITION = "focus_indicator_position"
@@ -62,11 +63,23 @@ def _native_hotkey(binding: str) -> tuple[str, int, int]:
     return sequence.toString(QKeySequence.SequenceFormat.PortableText), flags, key
 
 
+class _ScreenPreview(QLabel):
+    def sizeHint(self) -> QSize:
+        # The layout sizes the thumbnail, never the other way around.
+        return QSize(0, self.minimumHeight())
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
+
+
 class VisionPreview(QDialog):
     def __init__(self, session, workbench) -> None:
         super().__init__(None, Qt.WindowType.Tool)
         self.setWindowTitle(tr("专注悬浮窗"))
-        self.resize(620, 535)
+        screen = self.screen()
+        height = min(640, screen.availableGeometry().height() - 60) if screen else 535
+        self.resize(620, height)
+        self._expanded_height: int | None = None
         apply_theme(self, workbench.appearance)
         workbench.appearance_changed.connect(lambda appearance: apply_theme(self, appearance))
         self.session, self.workbench = session, workbench
@@ -74,7 +87,11 @@ class VisionPreview(QDialog):
         self.foreground = ForegroundGate()
         self.local_context: tuple[str, str] | None = None
         self.last_model_started = float("-inf")
+        self.analysis_started = 0.0
+        self.analysis_seconds = 0
         self.request_context: tuple[str, str] | None = None
+        self.request_key: bytes | None = None
+        self.recent = RecentViews()
         self.idle_watch = IdleWatch()
         self.idle_warning = False
         self.idle_minutes, self.sound_enabled = alert_preferences(session.store.get_setting(ALERT_SETTING))
@@ -84,7 +101,7 @@ class VisionPreview(QDialog):
         self._foreground_app = lambda: ""
         self._observe_front = lambda: CaptureResult(None, "unavailable")
         self._idle_seconds = lambda: None
-        if sys.platform == "win32":
+        if sys.platform == "win32" and QApplication.platformName() == "windows":
             from intentaware.activity.observer import WindowsForegroundObserver
 
             observer = WindowsForegroundObserver()
@@ -103,6 +120,10 @@ class VisionPreview(QDialog):
         self.indicator.correction_requested.connect(self._open_correction)
         self.indicator.delegation_requested.connect(self._open_delegation)
         self.indicator.moved.connect(self._remember_indicator_position)
+        self._seen_jobs = {job.id for job in session.jobs if job.status == JobStatus.DELIVERED
+                           and job.id in session.restored_ids}
+        self._notice_job: str | None = None
+        workbench.delegation_changed.connect(self._sync_delegation_notice)
         self.image = QImage()
         self.prompt = ""
         self.config = None
@@ -143,17 +164,27 @@ class VisionPreview(QDialog):
         self.save_image.clicked.connect(self._save)
         self.copy_prompt = QPushButton(tr("复制分析指令"))
         self.copy_prompt.clicked.connect(self._copy)
+        self.retry = QPushButton(tr("重试分析"))
+        self.retry.setProperty("primary", True)
+        self.retry.setAutoDefault(False)
+        self.retry.clicked.connect(self._retry_analysis)
+        self.retry.hide()
         workbench_button = QPushButton(tr("打开工作台"))
         workbench_button.clicked.connect(self._restore)
+        self.collapse_button = QPushButton(tr("收起"))
+        self.collapse_button.setToolTip(tr("收起悬浮窗 (Esc)"))
+        self.collapse_button.clicked.connect(self.reject)
+        self.collapse_button.setAutoDefault(False)
         self.navigation = QComboBox()
         self.navigation.setAccessibleName(tr("展开内容"))
-        self.navigation.addItems([tr("专注详情"), *(tr(page[0]) for page in PAGES)])
+        self.navigation.addItems([tr("专注详情"), *workbench.page_titles])
         self.navigation.currentIndexChanged.connect(self._switch_view)
-        self.preview = QLabel()
+        self.preview = _ScreenPreview()
         self.preview.setObjectName("screenPreview")
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview.setMinimumHeight(136)
+        self.preview.setMinimumHeight(112)
         self.preview.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+        self.preview.installEventFilter(self)
         self.goal_context = QLabel()
         self.goal_context.setObjectName("focusContext")
         self.goal_context.setTextFormat(Qt.TextFormat.PlainText)
@@ -164,6 +195,7 @@ class VisionPreview(QDialog):
         self.summary.setWordWrap(True)
         self.model_warning = QLabel(tr("视觉模型未配置"))
         self.model_warning.setObjectName("focusModelWarning")
+        self.model_warning.setWordWrap(True)
         self.idle_notice = QLabel(tr("长时间无操作 · 可能分神"))
         self.idle_notice.setObjectName("focusModelWarning")
         self.idle_notice.hide()
@@ -173,10 +205,12 @@ class VisionPreview(QDialog):
         self.status.setProperty("role", "body")
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
+        self.status.hide()
 
         control_card = QFrame(objectName="focusControls")
         controls = QVBoxLayout(control_card)
         controls.setContentsMargins(12, 10, 12, 11)
+        controls.setSpacing(9)
         fields = QHBoxLayout()
         for label, widget, stretch in ((tr("显示器"), self.source, 1), (tr("识别模式"), self.mode, 0)):
             field = QVBoxLayout()
@@ -195,10 +229,10 @@ class VisionPreview(QDialog):
         primary_actions.addWidget(self.start)
         controls.addLayout(primary_actions)
         actions = QHBoxLayout()
-        for widget in (self.save_image, self.copy_prompt):
+        for widget in (self.save_image, self.copy_prompt, self.retry):
             actions.addWidget(widget)
-        analysis = QWidget()
-        analysis_layout = QVBoxLayout(analysis)
+        analysis = QWidget(objectName="canvas")
+        self.analysis_layout = analysis_layout = QVBoxLayout(analysis)
         analysis_layout.setContentsMargins(0, 0, 0, 0)
         analysis_layout.setSpacing(9)
         analysis_layout.addWidget(control_card)
@@ -207,16 +241,27 @@ class VisionPreview(QDialog):
         analysis_layout.addWidget(self.summary)
         analysis_layout.addWidget(self.status)
         analysis_layout.addWidget(self.preview, 1)
-        analysis_layout.addLayout(actions)
+        # Keep the actions reachable even with several lines of evidence or a small display.
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(analysis)
+        details = QWidget()
+        details_layout = QVBoxLayout(details)
+        details_layout.setContentsMargins(0, 0, 0, 0)
+        details_layout.setSpacing(9)
+        details_layout.addWidget(scroll, 1)
+        details_layout.addLayout(actions)
         dock = QWidget()
         self.dock_layout = QVBoxLayout(dock)
         self.dock_layout.setContentsMargins(0, 0, 0, 0)
         self.views = QStackedWidget()
-        self.views.addWidget(analysis)
+        self.views.addWidget(details)
         self.views.addWidget(dock)
         header = QHBoxLayout()
         header.addWidget(self.navigation, 1)
         header.addWidget(workbench_button)
+        header.addWidget(self.collapse_button)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(10)
@@ -247,8 +292,11 @@ class VisionPreview(QDialog):
         workbench.vision_model_changed.connect(self._use_compatible_model)
         workbench.vision_service_requested.connect(self._configure)
         self._use_compatible_model(workbench.model_services.get("vision"))
+        self._sync_delegation_notice()
 
     def eventFilter(self, watched, event) -> bool:
+        if watched is self.preview and event.type() == QEvent.Type.Resize and not self.image.isNull():
+            self._fit_preview()
         if watched is self.workbench:
             if event.type() == QEvent.Type.WindowStateChange:
                 if self.workbench.isMinimized():
@@ -261,6 +309,7 @@ class VisionPreview(QDialog):
                     self.hide()
                     self.indicator.hide()
                     self._undock_pages()
+                    self._sync_delegation_notice()
             elif event.type() == QEvent.Type.Close:
                 self.shutdown()
         return super().eventFilter(watched, event)
@@ -275,9 +324,43 @@ class VisionPreview(QDialog):
         self.workbench._edit_goal()
 
     def _open_delegation(self) -> None:
+        target = self._notice_job
+        if target:
+            self.workbench.read_answer_button.setChecked(False)
+            self.workbench._refresh_jobs(target)
         self.open_panel()
         self.navigation.setCurrentIndex(DELEGATION + 1)
-        self.workbench.question_input.setFocus()
+        self._sync_delegation_notice()
+        if self.workbench.read_answer_button.isChecked():
+            self.workbench.job_result.setFocus()
+        else:
+            self.workbench.question_input.setFocus()
+
+    def _sync_delegation_notice(self) -> None:
+        if self.exiting:
+            return
+        jobs = self.session.jobs if self.session.delegation_enabled else []
+        self._seen_jobs.intersection_update(j.id for j in jobs)
+        panel = self.workbench.result_panel
+        if panel.isVisible() and not panel.window().isMinimized():
+            current = self.workbench._selected_job()
+            if current and current.status in (JobStatus.DELIVERED, JobStatus.FAILED):
+                self._seen_jobs.add(current.id)
+        # READY stays pending until explicit delivery. Only the count is visible.
+        self._notice_job = None
+        for kind, states in (("ready", (JobStatus.READY, JobStatus.DELIVERED)),
+                             ("failed", (JobStatus.FAILED,)), ("running", (JobStatus.RUNNING,))):
+            ids = [j.id for j in jobs if j.status in states and j.id not in self._seen_jobs]
+            if ids:
+                self._notice_job = ids[-1]
+                self.indicator.set_delegation_notice(kind, len(ids))
+                return
+        self.indicator.set_delegation_notice("", 0)
+
+    def reject(self) -> None:
+        self._undock_pages()
+        super().reject()
+        self._update_indicator()
 
     def keyPressEvent(self, event) -> None:
         if (self.views.currentIndex() == 1 and isinstance(self.focusWidget(), QLineEdit)
@@ -290,10 +373,11 @@ class VisionPreview(QDialog):
     def open_panel(self) -> None:
         if self.manual_delay.isActive():
             self.manual_delay.stop()
-            self.status.setText(tr("已取消截图。"))
+            self._set_status(tr("已取消截图。"))
         self.gate.pause()
         self.alert = False
         self._sync_goal()
+        self._fit_details()
         if not self.isVisible():
             anchor = self.indicator.geometry() if self.indicator.isVisible() else None
             screen = (QApplication.screenAt(anchor.center()) if anchor is not None else self.source.currentData())
@@ -368,6 +452,7 @@ class VisionPreview(QDialog):
     def _switch_view(self, selection: int) -> None:
         if selection == 0:
             self.views.setCurrentIndex(0)
+            self._fit_details()
             return
         if not self.pages_docked:
             self.workbench.showMinimized()
@@ -376,7 +461,9 @@ class VisionPreview(QDialog):
             self.pages_docked = True
         self.workbench._show_page(selection - 1)
         self.views.setCurrentIndex(1)
+        self._fit_details()
         self.show()
+        self._sync_delegation_notice()
 
     def _sync_page(self, page: int) -> None:
         if self.pages_docked and self.views.currentIndex():
@@ -394,6 +481,7 @@ class VisionPreview(QDialog):
 
     def _show_indicator(self) -> None:
         self._update_indicator()
+        self._sync_delegation_notice()
         self.indicator.dock_on(self.source.currentData() or QApplication.primaryScreen(), self.indicator_position)
         self.indicator.show()
 
@@ -402,7 +490,7 @@ class VisionPreview(QDialog):
         try:
             self.session.store.set_setting(INDICATOR_POSITION, [point.x(), point.y()])
         except SQLiteError:
-            self.status.setText(tr("无法保存浮窗位置。"))
+            self._set_status(tr("无法保存浮窗位置。"))
 
     def _update_indicator(self) -> None:
         automatic = bool(self.mode.currentIndex())
@@ -424,6 +512,8 @@ class VisionPreview(QDialog):
             state = "白名单外", "#84908b"
         elif self.last_label is not None and self.last_goal == self._goal():
             state = LAMP_STATES[self.last_label]
+        elif self._needs_key():
+            state = "缺少 API key", "#84908b"
         elif self.config is None:
             model = self.workbench.codex_model
             message = "模型未配置"
@@ -438,8 +528,11 @@ class VisionPreview(QDialog):
             state = "已暂停", "#84908b"
         else:
             state = "手动待命", "#84908b"
-        self.indicator.present(tr(state[0]), state[1],
-                               warning=state[0] in {"模型未配置", "仅支持文本", "截图未授权", "长时间无操作", "可能分神"})
+        message = tr(state[0])
+        if state[0] == "正在分析" and self.analysis_seconds >= 3:
+            message = tr("正在分析 · {0}秒", self.analysis_seconds)
+        self.indicator.present(message, state[1],
+                               warning=state[0] in {"模型未配置", "缺少 API key", "仅支持文本", "截图未授权", "长时间无操作", "可能分神"})
 
     def _refresh_displays(self, *_args) -> None:
         selected = self.source.currentData()
@@ -447,7 +540,7 @@ class VisionPreview(QDialog):
         with QSignalBlocker(self.source):
             self.source.clear()
             for number, screen in enumerate(screens, start=1):
-                self.source.addItem(tr("显示器 {0} · {1}", number, screen.name()), screen)
+                self.source.addItem(tr("显示器 {0} · {1}", number, screen.name()).rstrip(" ·"), screen)
             if selected in screens:
                 self.source.setCurrentIndex(screens.index(selected))
         if selected not in screens:
@@ -464,6 +557,7 @@ class VisionPreview(QDialog):
         self.cancel_request.set()
         self.generation += 1
         self.gate = ChangeGate()
+        self.recent = RecentViews()
         self.outside_allowlist = False
         self._clear_result()
         self._model_status()
@@ -472,21 +566,26 @@ class VisionPreview(QDialog):
         else:
             self._update_indicator()
 
-    def _clear_result(self) -> None:
-        self.foreground = ForegroundGate()
+    def _clear_result(self, *, keep_foreground: bool = False) -> None:
+        if not keep_foreground:
+            self.foreground = ForegroundGate()
         self.local_context = None
         self._clear_idle()
         self.alert = False
         self.problem = False
+        self.retry.hide()
         self.last_label = None
         self.workbench.set_visual_assessment(None)
         self.image = QImage()
         self.prompt = ""
+        self._set_status("")
         self.preview.setText(tr("截图后将在这里显示所选屏幕。"))
-        self.summary.setText(tr("等待分析"))
-        self.summary.setVisible(self.config is not None)
+        set_activity_text(self.summary, tr("等待分析"))
+        self.summary.setVisible(self.config is not None and not self._needs_key())
         self.save_image.setEnabled(False)
         self.copy_prompt.setEnabled(False)
+        if self.isVisible() and self._expanded_height is not None:
+            self._fit_details()
 
     def _mode_changed(self, *_args) -> None:
         if self.workbench.vision_mode:
@@ -495,9 +594,12 @@ class VisionPreview(QDialog):
                 buttons.button(self.mode.currentIndex()).setChecked(True)
         self._reset()
 
+    def _needs_key(self) -> bool:
+        return getattr(self.config, "requires_key", False) and not self.config.api_key
+
     def _model_status(self) -> None:
         model = self.workbench.codex_model
-        needs_key = getattr(self.config, "requires_key", False) and not self.config.api_key
+        needs_key = self._needs_key()
         if needs_key:
             warning = tr("请在设置中为此模型服务重新输入 API key。")
         elif model.id and model.supports_images is False:
@@ -508,7 +610,7 @@ class VisionPreview(QDialog):
             warning = tr("视觉模型未配置")
         self.model_warning.setText(warning)
         self.model_warning.setVisible(self.config is None or needs_key)
-        self.status.clear()
+        self._set_status("")
 
     def _open_model_settings(self) -> None:
         if not self.workbench.vision_mode:
@@ -571,12 +673,12 @@ class VisionPreview(QDialog):
     def _begin(self) -> None:
         if self.auto:
             self._reset()
-            self.status.setText(tr("识别已暂停"))
+            self._set_status(tr("识别已暂停"))
             return
         if self.pending is not None or self.source.currentData() is None:
             return
         if self.mode.currentIndex() and not self._goal():
-            self.status.setText(tr("先在工作台填写主任务。"))
+            self._set_status(tr("先在工作台填写主任务。"))
             return
         self.gate = ChangeGate()
         self.auto = bool(self.mode.currentIndex())
@@ -615,7 +717,6 @@ class VisionPreview(QDialog):
         image = self._grab_if_allowed()
         if image is None:
             self.open_panel()
-            self.status.setText(tr("前台应用不在识别白名单中。本次未截图。"))
         else:
             self._prepare(image, manual=True)
 
@@ -629,21 +730,66 @@ class VisionPreview(QDialog):
         self.cancel_request.set()
         self.generation += 1
         self.gate = ChangeGate()
+        self.recent = RecentViews()
         self._clear_result()
         self._model_status()
         self._update_indicator()
 
-    def _grab_if_allowed(self) -> QImage | None:
-        if not self.allowed_apps:
-            return self._grab()
-        app = vision_app_key(self._foreground_app())
-        image = self._grab() if app in self.allowed_apps else None
-        if image is not None and vision_app_key(self._foreground_app()) != app:
-            image = None
-        if self.outside_allowlist != (image is None):
-            self.outside_allowlist = image is None
-            self._update_indicator()
+    @staticmethod
+    def _excluded(observed: CaptureResult) -> bool:
+        return observed.status == "excluded" or (
+            observed.snapshot is not None and is_private_snapshot(observed.snapshot)
+        )
+
+    @staticmethod
+    def _context(observed: CaptureResult) -> tuple[str, str]:
+        snapshot = observed.snapshot
+        if not snapshot:
+            return ("", "")
+        return vision_app_key(snapshot.app_name), snapshot.window_title.lstrip("●•* ").casefold()
+
+    def _block_capture(self, message: str) -> None:
+        self._discard_automatic_request()
+        self.recent = RecentViews()
+        self.gate = ChangeGate()
+        self._clear_result()
+        self._set_status(message)
+        self._update_indicator()
+
+    def _grab_if_allowed(self, before: CaptureResult | None = None) -> QImage | None:
+        before = before or self._observe_front()
+        if self._excluded(before):
+            self._block_capture(tr("已跳过隐私窗口或密码管理器。"))
+            return None
+        app = vision_app_key(self._foreground_app()) if self.allowed_apps else ""
+        self.outside_allowlist = bool(self.allowed_apps and app not in self.allowed_apps)
+        if self.outside_allowlist:
+            self._block_capture(tr("前台应用不在识别白名单中。本次未截图。"))
+            return None
+        image = self._grab()
+        # Two tabs in the same allowed browser can have different privacy states.
+        after = self._observe_front()
+        if self._excluded(after):
+            self._block_capture(tr("已跳过隐私窗口或密码管理器。"))
+            return None
+        if ((self.allowed_apps and vision_app_key(self._foreground_app()) != app)
+                or (before.snapshot and (not after.snapshot or before.snapshot.key != after.snapshot.key))):
+            self._block_capture(tr("前台窗口正在切换。"))
+            return None
         return image
+
+    def _indicator_pixels(self, image: QImage) -> QRect:
+        screen = self.source.currentData()
+        if not self.indicator.isVisible() or screen is None:
+            return QRect()
+        bounds = screen.geometry()
+        area = self.indicator.frameGeometry().intersected(bounds)
+        if area.isEmpty():
+            return QRect()
+        area.translate(-bounds.topLeft())
+        sx, sy = image.width() / bounds.width(), image.height() / bounds.height()
+        return QRect(round(area.x() * sx), round(area.y() * sy),
+                     round(area.width() * sx), round(area.height() * sy))
 
     def _sample(self) -> None:
         self._sync_goal()
@@ -661,33 +807,32 @@ class VisionPreview(QDialog):
         if outside_allowlist != self.outside_allowlist:
             self.outside_allowlist = outside_allowlist
             self._update_indicator()
-        if outside_allowlist or observed.status == "excluded":
-            self._clear_idle()
+        if outside_allowlist or self._excluded(observed):
             self._discard_automatic_request()
-            self.foreground = ForegroundGate()
             self.gate = ChangeGate()
-            self.local_context = None
-            if self.last_label is not None:
+            self.recent = RecentViews()
+            if (self.foreground.candidate is not None or self.foreground.accepted is not None
+                    or self.last_label is not None or not self.image.isNull()):
                 self._clear_result()
                 self._update_indicator()
             return
-        context = (vision_app_key(app), snapshot.window_title.lstrip("●•* ").casefold()) if snapshot else ("", "")
+        context = self._context(observed)
         now = monotonic()
+        self.recent.expire(now)
         previous = self.foreground.candidate or self.foreground.accepted
-        changed = previous is not None and previous != context
-        if changed:
-            self.foreground.accepted = None
-        ready = self.foreground.ready(context, now)
-        if changed:
-            self.local_context = None
+        if previous is not None and previous != context:
             if self.request_context != context:
                 self._discard_automatic_request()
             self.gate.pause()
-            if self.last_label is not None:
-                self.last_label = None
-                self.workbench.set_visual_assessment(None)
-                self._update_indicator()
+            # A local title match may never replace the last captured image.
+            # Invalidate the whole previous result before timing the new window.
+            self._clear_result()
+            self._update_indicator()
+        ready = self.foreground.ready(context, now)
         idle_image = self._check_idle(context, now)
+        if self.foreground.candidate != context:
+            # A privacy or foreground change invalidated the idle sample.
+            return
         if ready and snapshot and self.session.goal:
             result = classify_matching_foreground(snapshot, self.session.goal)
             if result is not None:
@@ -696,12 +841,14 @@ class VisionPreview(QDialog):
                 self._apply_assessment(VisualAssessment(result.label, snapshot.window_title[:140],
                                                         result.reason, "foreground"))
                 return
-        if (context == self.local_context or self.config is None or self.pending is not None
-                or now - self.last_model_started < AUTO_REQUEST_INTERVAL):
+        if context == self.local_context or self.config is None or self._needs_key():
+            return
+        waiting = self.pending is not None or now - self.last_model_started < AUTO_REQUEST_INTERVAL
+        if waiting and not (ready and self.recent):
             return
         if not ready and context != self.foreground.accepted:
             return
-        image = idle_image if idle_image is not None else self._grab_if_allowed()
+        image = idle_image if idle_image is not None else self._grab_if_allowed(observed)
         if image is None:
             self.gate.pause()
             return
@@ -712,9 +859,18 @@ class VisionPreview(QDialog):
         if max(frame) < 9:
             self.gate.pause()
         elif ready or self.gate.update(frame, now):
+            key = view_key(context, image, self._indicator_pixels(image))
+            cached = self.recent.get(key)
+            if waiting and cached is None:
+                return
             self.foreground.accept()
             self.gate.accept(frame, now)
-            self._prepare(image, automatic_context=context)
+            if cached is not None:
+                self._display_image(image, self._goal())
+                self._apply_assessment(cached)
+            else:
+                self._prepare(image, automatic_context=context)
+                self.request_key = key
 
     def _discard_automatic_request(self) -> None:
         if (self.pending is not None and self.request_context is not None
@@ -781,20 +937,70 @@ class VisionPreview(QDialog):
             self.cancel_request.set()
             self.generation += 1
             self.gate = ChangeGate()
+            self.recent = RecentViews()
             self._clear_result()
             self._model_status()
-            title, step = goal[1:] if goal else ("", "")
-            self.goal_context.setText(tr("主任务：{0}\n下一步：{1}",
-                                         title or tr("未填写"), step or tr("未填写")))
             self._update_indicator()
+        # A personal bookmark belongs in the panel, outside the screenshot request.
+        title, step = goal[1:] if goal else ("", "")
+        context = tr("主任务：{0}\n下一步：{1}", title or tr("未填写"), step or tr("未填写"))
+        if self.session.progress and self.session.progress.note:
+            context += "\n" + tr("已确认进度：{0}", self.session.progress.note)
+        self.goal_context.setText(context)
         return goal
+
+    def _fit_details(self) -> None:
+        # A title-only match has no screenshot to inspect, save or copy.
+        compact = (not self.views.currentIndex() and self.local_context is not None
+                   and self.image.isNull())
+        for widget in (self.preview, self.save_image, self.copy_prompt):
+            widget.setVisible(not compact)
+        if compact:
+            if self._expanded_height is None:
+                self._expanded_height = self.height()
+            self.ensurePolished()
+            layout = self.layout()
+            layout.activate()
+            margins = layout.contentsMargins()
+            content = self.analysis_layout.heightForWidth(self.width() - margins.left() - margins.right())
+            header = layout.itemAt(0).sizeHint().height()
+            height = margins.top() + header + 3 * layout.spacing() + content + margins.bottom()
+            self.resize(self.width(), min(self._expanded_height, height))
+        elif self._expanded_height is not None:
+            self.resize(self.width(), self._expanded_height)
+            self._expanded_height = None
+            if self.isVisible() and self.screen():
+                area = self.screen().availableGeometry()
+                if self.frameGeometry().bottom() > area.bottom():
+                    self.move(self.x(), max(area.top(), area.bottom() + 1 - self.frameGeometry().height()))
+
+    def _fit_preview(self) -> None:
+        size = self.preview.contentsRect().size()
+        if not size.isEmpty():
+            self.preview.setPixmap(QPixmap.fromImage(self.image).scaled(
+                size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation,
+            ))
+
+    def _set_status(self, message: str) -> None:
+        self.status.setText(message)
+        self.status.setVisible(bool(message))
 
     def _capture_failed(self) -> None:
         self._reset()
         self.problem = True
-        self.summary.setText(tr("截图失败，请确认显示器已连接。"))
+        set_activity_text(self.summary, tr("截图失败，请确认显示器已连接。"))
         self.summary.show()
         self._update_indicator()
+
+    def _display_image(self, image: QImage, goal: tuple[str, ...]) -> None:
+        self.retry.hide()
+        self.image = image
+        if self.isVisible() and self._expanded_height is not None:
+            self._fit_details()
+        self.prompt = analysis_prompt(*goal[1:] if goal else ("", ""))
+        self._fit_preview()
+        self.save_image.setEnabled(True)
+        self.copy_prompt.setEnabled(True)
 
     def _prepare(self, image: QImage, *, manual: bool = False,
                  automatic_context: tuple[str, str] | None = None) -> None:
@@ -804,57 +1010,103 @@ class VisionPreview(QDialog):
             if manual:
                 self.open_panel()
             return
-        self.image = image
-        self.prompt = analysis_prompt(*goal[1:] if goal else ("", ""))
-        self.preview.setPixmap(QPixmap.fromImage(image).scaled(
-            540, 240, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation,
-        ))
-        self.save_image.setEnabled(True)
-        self.copy_prompt.setEnabled(True)
-        if self.config and goal and self.pending is None:
+        self._display_image(image, goal)
+        if self.config and not self._needs_key() and goal and self.pending is None:
             self.alert = False
+            self.problem = False
+            self.workbench.set_visual_assessment(None)
             self.request = (self.generation, goal)
             self.request_context = automatic_context
+            self.request_key = None
             self.cancel_request = Event()
             payload = automatic_model_image(image) if automatic_context is not None else image
             prompt = model_analysis_prompt(*goal[1:])
+            self.analysis_started = monotonic()
+            self.analysis_seconds = 0
             if automatic_context is not None:
-                self.last_model_started = monotonic()
+                self.last_model_started = self.analysis_started
             if isinstance(self.config, CodexVision):
                 self.pending = self.executor.submit(self.config.assess, payload, prompt, self.cancel_request)
             else:
                 client = OpenAICompatibleClient(self.config)
                 self.pending = self.executor.submit(assess_image, payload, prompt, client)
             self.results.start()
-            self.summary.setText(tr("正在分析"))
+            set_activity_text(self.summary, tr("正在分析"))
             self.summary.show()
             self._model_status()
             self._update_indicator()
         elif self.pending is None:
             self.summary.hide()
-            self.status.setText(tr("先在工作台填写主任务。") if self.config and not goal else "")
+            self._set_status(tr("先在工作台填写主任务。") if self.config and not goal else "")
             self._update_indicator()
         if manual:
             self.open_panel()
 
+    def _retry_analysis(self) -> None:
+        goal = self._sync_goal()
+        if (not self.problem or self.image.isNull() or self.pending is not None
+                or self.request != (self.generation, goal)):
+            return
+        # Resubmit only the image shown in the panel, never the live desktop.
+        key = self.request_key
+        self._prepare(self.image, automatic_context=self.request_context)
+        self.request_key = key
+
+    def _request_still_current(self) -> bool:
+        if self.request_context is None or self.isVisible() or not self.workbench.isMinimized():
+            # Manual captures and paused panels refer to the displayed image.
+            return True
+        observed = self._observe_front()
+        if self._excluded(observed):
+            self._block_capture(tr("已跳过隐私窗口或密码管理器。"))
+            return False
+        if self._context(observed) != self.request_context:
+            self._clear_result()
+            return False
+        # A PDF or browser can replace a whole page without changing the title.
+        # Validate locally before caching or sounding an alert.
+        if self.gate.baseline is None:
+            return True
+        current = self._grab_if_allowed(observed)
+        if current is None:
+            return False
+        if current.isNull():
+            self._capture_failed()
+            return False
+        if self.gate.reject_if_changed(fingerprint(current)):
+            self._clear_result(keep_foreground=True)
+            return False
+        return True
+
     def _poll_result(self) -> None:
-        if self.pending is None or not self.pending.done():
+        if self.pending is None:
+            return
+        if not self.pending.done():
+            elapsed = int(monotonic() - self.analysis_started)
+            if elapsed >= 3 and elapsed != self.analysis_seconds and self.request == (self.generation, self._goal()):
+                self.analysis_seconds = elapsed
+                set_activity_text(self.summary, tr("正在分析 · {0}秒", elapsed))
+                self._update_indicator()
             return
         pending, self.pending = self.pending, None
         self.results.stop()
-        if self.request == (self.generation, self._goal()):
+        if self.request != (self.generation, self._goal()):
+            self._sync_goal()
+        elif self._request_still_current():
             self.summary.show()
             try:
                 result = pending.result()
             except (NlpError, ValueError, OSError) as error:
                 self.problem = True
-                self.summary.setText(tr("视觉分析暂不可用"))
-                self.status.setText(str(error) if isinstance(error, NlpError)
-                                    else tr("检查模型地址、密钥及模型是否支持图像。"))
+                self.last_label = None
+                self.retry.show()
+                set_activity_text(self.summary, tr("视觉分析暂不可用"))
+                self._set_status(str(error) if isinstance(error, NlpError)
+                                 else tr("检查模型地址、密钥及模型是否支持图像。"))
             else:
+                if self.request_key is not None:
+                    self.recent.remember(self.request_key, result, monotonic())
                 self._apply_assessment(result)
-        else:
-            self._sync_goal()
         self._update_indicator()
 
     def _apply_assessment(self, result: VisualAssessment) -> None:
@@ -863,8 +1115,9 @@ class VisionPreview(QDialog):
         self.last_label = result.label
         self.workbench.set_visual_assessment(result)
         self.problem = False
+        self.retry.hide()
         evidence = tr("标题线索：{0}", result.evidence) if result.source == "foreground" else tr("可见依据：{0}", result.evidence)
-        self.summary.setText(f"{tr(CLASSIFICATIONS[result.label])}\n{result.activity}\n{evidence}")
+        set_activity_text(self.summary, f"{tr(CLASSIFICATIONS[result.label])}\n{result.activity}\n{evidence}", result.label)
         self.summary.show()
         self._model_status()
         self._update_indicator()
@@ -873,12 +1126,12 @@ class VisionPreview(QDialog):
 
     def _copy(self) -> None:
         QApplication.clipboard().setText(self.prompt)
-        self.status.setText(tr("分析指令已复制。"))
+        self._set_status(tr("分析指令已复制。"))
 
     def _save(self) -> None:
         path, _ = QFileDialog.getSaveFileName(self, tr("保存截图"), "intentaware-vision.png", "PNG (*.png)")
         if path and not self.image.save(path, "PNG"):
-            self.status.setText(tr("无法保存截图，请换一个可写目录。"))
+            self._set_status(tr("无法保存截图，请换一个可写目录。"))
 
     def shutdown(self) -> None:
         if self.exiting:

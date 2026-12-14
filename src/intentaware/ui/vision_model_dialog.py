@@ -1,11 +1,12 @@
 """Configure a compatible service for either or both AI features."""
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 import os
 
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+    QCheckBox, QComboBox, QCompleter, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
 )
 
 from intentaware.activity.vision_catalog import list_service_models
@@ -15,6 +16,7 @@ from intentaware.nlp.errors import NlpError
 
 
 IMAGE_ROLE = Qt.ItemDataRole.UserRole + 1
+SEARCH_ROLE = Qt.ItemDataRole.UserRole + 2
 
 
 class VisionModelDialog(QDialog):
@@ -23,6 +25,7 @@ class VisionModelDialog(QDialog):
         self.setWindowTitle(tr("配置视觉模型" if role == "vision" else "配置委托模型"))
         self.setMinimumWidth(515)
         self.config = None
+        self._previous = config
         self.role = role
         self.future = None
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="model-catalog")
@@ -41,6 +44,10 @@ class VisionModelDialog(QDialog):
         self.model.setAccessibleName(tr("可用模型"))
         self.model.setEditable(True)
         self.model.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        completer = self.model.completer()
+        completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         self.model.lineEdit().setPlaceholderText(tr("读取或输入模型 ID"))
         self.model.setMinimumContentsLength(16)
         self.model.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -62,6 +69,11 @@ class VisionModelDialog(QDialog):
         self.form.addRow(tr("模型地址"), self.url)
         self.form.addRow("API key", self.key)
         self.form.addRow(tr("模型"), models)
+        self.capabilities = QLabel()
+        self.capabilities.setProperty("role", "field")
+        self.capabilities.setTextFormat(Qt.TextFormat.PlainText)
+        self.capabilities.hide()
+        self.form.addRow("", self.capabilities)
         self.both = QCheckBox(tr("也用于后台委托" if role == "vision" else "也用于视觉识别"))
         self.both.setVisible(allow_both)
         self.form.addRow("", self.both)
@@ -139,6 +151,7 @@ class VisionModelDialog(QDialog):
             for option in options:
                 self.model.addItem(option.name, option.id)
                 self.model.setItemData(self.model.count() - 1, option.supports_images, IMAGE_ROLE)
+                self.model.setItemData(self.model.count() - 1, option.supports_web_search, SEARCH_ROLE)
             current = self.model.findData(self.preferred)
             self.model.setCurrentIndex(current)
             if current < 0:
@@ -156,7 +169,31 @@ class VisionModelDialog(QDialog):
         return ("delegation", "vision") if self.both.isChecked() else (self.role,)
 
     def _update_apply(self, *_args) -> None:
-        self.apply_button.setEnabled(self.future is None and bool(self._model_id()) and bool(self.url.text().strip()))
+        identifier = self._model_id()
+        self.apply_button.setEnabled(self.future is None and bool(identifier) and bool(self.url.text().strip()))
+        index = self.model.findData(identifier)
+        images = self.model.itemData(index, IMAGE_ROLE)
+        search = self.model.itemData(index, SEARCH_ROLE)
+        if (index < 0 and self._previous and identifier == self._previous.model
+                and self.url.text().strip().rstrip("/") == self._previous.base_url
+                and self.key.text().strip() == self._previous.api_key):
+            search = self._previous.supports_web_search
+        labels = []
+        if images is not None:
+            labels.append(tr("支持图片") if images else tr("仅文本"))
+        if self.role == "delegation" or not self.both.isHidden():
+            if search is not None:
+                labels.append(tr("支持原生联网") if search else tr("不支持原生联网"))
+            elif index >= 0:
+                labels.append(tr("原生联网能力未声明"))
+        if not identifier and self.model.count():
+            labels.append(tr("已读取 {0} 个模型", self.model.count()))
+        self.capabilities.setText("  ·  ".join(labels))
+        self.capabilities.setVisible(bool(labels) and self.future is None)
+        if self.role == "delegation":
+            if images is False:
+                self.both.setChecked(False)
+            self.both.setEnabled(images is not False)
 
     def _apply(self) -> None:
         identifier = self._model_id()
@@ -166,6 +203,11 @@ class VisionModelDialog(QDialog):
             return
         try:
             self.config = model_service_config(self.url.text(), identifier, self.key.text())
+            if index >= 0:
+                self.config = replace(self.config, supports_web_search=self.model.itemData(index, SEARCH_ROLE))
+            elif (self._previous and self._previous.base_url == self.config.base_url
+                  and self._previous.model == identifier and self._previous.api_key == self.config.api_key):
+                self.config = replace(self.config, supports_web_search=self._previous.supports_web_search)
         except ValueError as error:
             self._message(str(error), error=True)
             return

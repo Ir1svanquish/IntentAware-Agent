@@ -11,11 +11,12 @@ By default, task data is stored in %LOCALAPPDATA%\IntentAware.
 Set up AI models
 Open Settings → AI models, enter a compatible service URL and any required API key, then load the model list or enter a model ID. Screen recognition needs image input. Configure the features separately or share one image-capable model. The app asks you to approve the destination before enabling screenshot sharing.
 
-Focus indicator preview
+Focus indicator
 Select Start focus in the workbench to show the always-on-top signal. Automatic is the default. Use the switch beside the button to choose Manual capture. Drag the signal to move it, or click to open details. Use the pencil to edit the main task and the speech bubble to open delegation.
 Choose a display in Focus details. The default capture shortcut is Ctrl+Alt+F8, and you can change it under Settings → Full-display recognition. Green means on task, amber means preparing, and red means possible detour.
 Adjust inactivity alerts and red alert sounds under Settings → Focus alerts.
 Open the focus panel to pause sampling temporarily, or select Pause recognition to stop it.
+If analysis fails, review the screenshot in Focus details. Retry analysis sends that same image again. To analyze a different page, take a new capture.
 Use Settings → Capture allowlist to capture only while a listed executable is in the foreground. Enter one per line, such as Code.exe. Captures still include the entire selected display.
 
 AI delegation

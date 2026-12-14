@@ -11,6 +11,7 @@ import ipaddress
 import json
 import re
 import socket
+import sys
 from threading import Event
 from time import monotonic
 from typing import Protocol
@@ -31,6 +32,51 @@ _MAX_FETCH_BYTES = 512 * 1024
 _IGNORED_TAGS = frozenset({"script", "style", "noscript", "svg", "iframe", "template"})
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 _TAG_RE = re.compile(r"<[^>]+>")
+_QUESTION_WORDS = frozenset(
+    "the how why what which with does from this that into can for and are about please "
+    "find using use where when who give explain provide cite sources source official documentation".split()
+)
+
+
+def _terms(text: str) -> set[str]:
+    return set(re.findall(r"[a-z][a-z0-9_]{2,}", text.casefold())) - _QUESTION_WORDS
+
+
+def _passage(text: str, query: str, limit: int) -> str:
+    """Choose one contiguous, bounded excerpt so quotations remain verifiable."""
+    if len(text) <= limit:
+        return text
+    terms = _terms(query)
+    if not terms or _CJK_RE.search(query):
+        return text[:limit]
+    best, score = 0, (0, 0)
+    for offset in range(0, len(text), max(1, limit // 2)):
+        start = min(offset, len(text) - limit)
+        words = re.findall(r"[a-z][a-z0-9_]{2,}", text[start:start + limit].casefold())
+        matched = [word for word in words if word in terms]
+        rank = len(set(matched)), len(matched)
+        if rank > score:
+            best, score = start, rank
+        if start + limit >= len(text):
+            break
+    if best and not text[best - 1].isspace():
+        boundary = text.find(" ", best, best + min(limit // 4, 60))
+        if boundary != -1:
+            best = boundary + 1
+    return text[best:best + limit].strip()
+
+
+def _python_reference(query: str) -> SearchHit | None:
+    """Recognize explicitly named standard library modules, without importing user input."""
+    text = query.casefold()
+    if not re.search(r"\bpython\b", text):
+        return None
+    names = re.findall(r"\b([a-z][a-z0-9_]*)\.[a-z_]\w*", text)
+    names += re.findall(r"\bpython(?:'s)?(?:\s+3(?:\.\d+)*)?\s+[\x60'\"]?([a-z][a-z0-9_]*)\b", text)
+    for name in names:
+        if name in sys.stdlib_module_names and name not in {"code", "this", "site", "platform"}:
+            return SearchHit("", f"https://docs.python.org/3/library/{name}.html")
+    return None
 
 
 class Retriever(Protocol):
@@ -310,7 +356,8 @@ class DuckDuckGoSearchProvider:
     def search(self, query: str, *, max_results: int, timeout: float) -> list[SearchHit]:
         encoded = urlparse.quote_plus(query)
         url = f"https://html.duckduckgo.com/html/?q={encoded}"
-        headers = {"User-Agent": _USER_AGENT, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"}
+        languages = "zh-CN,zh;q=0.9,en;q=0.8" if _CJK_RE.search(query) else "en-US,en;q=0.9"
+        headers = {"User-Agent": _USER_AGENT, "Accept-Language": languages}
         try:
             raw, _ = self.http_get(url, headers, timeout)
         except (urlerror.HTTPError, urlerror.URLError, TimeoutError, socket.timeout, OSError) as exc:
@@ -482,7 +529,7 @@ class PublicWebRetriever:
         documents: list[RetrievedDocument] = []
         for hit in candidates:
             _check_cancel(cancel)
-            doc = self._fetch_document(hit, source_id=f"S{len(documents) + 1}")
+            doc = self._fetch_document(hit, source_id=f"S{len(documents) + 1}", query=cleaned_query)
             _check_cancel(cancel)
             if doc is not None:
                 documents.append(doc)
@@ -510,6 +557,10 @@ class PublicWebRetriever:
             return []
 
         _check_cancel(cancel)
+        if isinstance(self.fallback_provider, WikipediaSearchProvider):
+            reference = _python_reference(query)
+            if reference is not None:
+                return [reference]
         try:
             fallback_hits = self.fallback_provider.search(
                 query, max_results=limit, timeout=self.config.search_timeout
@@ -527,9 +578,13 @@ class PublicWebRetriever:
                 ) from None
             raise (primary_error or fallback_error) from None
 
+        if isinstance(self.fallback_provider, WikipediaSearchProvider) and not _CJK_RE.search(query):
+            terms = _terms(query)
+            if terms:
+                fallback_hits = [hit for hit in fallback_hits if terms & _terms(hit.title)]
         return [hit for hit in fallback_hits if is_public_http_url(hit.url)]
 
-    def _fetch_document(self, hit: SearchHit, *, source_id: str) -> RetrievedDocument | None:
+    def _fetch_document(self, hit: SearchHit, *, source_id: str, query: str) -> RetrievedDocument | None:
         headers = {"User-Agent": _USER_AGENT, "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9"}
         title = hit.title.strip()
         excerpt = ""
@@ -537,14 +592,12 @@ class PublicWebRetriever:
             raw, content_type = self.http_get(hit.url, headers, self.config.fetch_timeout)
             text = raw.decode("utf-8", errors="replace")
             if "html" in content_type.lower() or "<html" in text[:400].lower():
-                parsed_title, parsed_body = extract_html_text(
-                    text, max_chars=self.config.max_excerpt_chars
-                )
+                parsed_title, parsed_body = extract_html_text(text, max_chars=_MAX_FETCH_BYTES)
                 title = title or parsed_title or hit.url
-                excerpt = parsed_body
+                excerpt = _passage(parsed_body, query, self.config.max_excerpt_chars)
             elif content_type.lower().startswith("text/"):
                 cleaned = re.sub(r"\s+", " ", text).strip()
-                excerpt = cleaned[: self.config.max_excerpt_chars]
+                excerpt = _passage(cleaned, query, self.config.max_excerpt_chars)
         except (urlerror.HTTPError, urlerror.URLError, TimeoutError, socket.timeout, OSError):
             excerpt = ""
 

@@ -13,6 +13,7 @@ on:
       - "scripts/pack_windows.py"
       - "LICENSE"
       - "scripts/windows-portable/**"
+      - "docs/releases/**"
       - "pyproject.toml"
       - "src/**"
   workflow_dispatch:
@@ -25,6 +26,8 @@ jobs:
     name: Package and verify Windows x64
     runs-on: windows-latest
     timeout-minutes: 12
+    outputs:
+      archive-sha: ${{ steps.checksum.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -62,7 +65,11 @@ jobs:
           python scripts/check_windows_exe.py "$extractDir/IntentAware/IntentAware.exe"
 
       - name: Print SHA-256
-        run: Get-FileHash dist/IntentAware-Windows-x64.zip -Algorithm SHA256 | Format-List
+        id: checksum
+        run: |
+          $sha = (Get-FileHash dist/IntentAware-Windows-x64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Output $sha
+          "sha=$sha" >> $env:GITHUB_OUTPUT
 
       - name: Upload IntentAware-Windows-x64.zip
         uses: actions/upload-artifact@v7
@@ -81,9 +88,15 @@ jobs:
       actions: read
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/releases
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: IntentAware-Windows-x64.zip
+          path: verified
           skip-decompress: true
 
       - name: Create the release with the exact archive tested on Windows
@@ -91,11 +104,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
+          EXPECTED_SHA: ${{ needs.windows-exe.outputs.archive-sha }}
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          notes="docs/releases/$TAG.md"
+          test -s "$notes"
           file=IntentAware-Windows-x64.zip
+          mapfile -t assets < <(find verified -type f)
+          [[ ${#assets[@]} -eq 1 ]]
+          cp "${assets[0]}" "$file"
+          printf '%s  %s\n' "$EXPECTED_SHA" "$file" > "$file.sha256"
+          sha256sum --check "$file.sha256"
           unzip -tq "$file"
-          sha256sum "$file" > "$file.sha256"
           gh release create "$TAG" "$file" "$file.sha256" --verify-tag --latest \
-            --title "IntentAware $TAG for Windows x64" --notes-from-tag
+            --title "IntentAware $TAG for Windows x64" --notes-file "$notes"

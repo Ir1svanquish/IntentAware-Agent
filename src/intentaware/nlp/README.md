@@ -99,7 +99,7 @@ INTENTAWARE_LLM_API_KEY=... python -m intentaware.nlp.evaluate tests/fixtures/nl
 | `dev-038` | unclear | optional_exploration | “浏览网页”同类问题 |
 | `dev-039` | unclear | direct_progress | “在文档里写了一些内容”被判为产出，但没有核对与目标的关系 |
 
-主要短板是 `unclear` 召回 0.700，其余三类 F1 ≥ 0.90；误判集中在模型倾向给“有用的支线”标签而不愿承认信息不足。调整方向：把 `unclear` 的判定顺序提前，并增加“活动没有具体对象或产出时不得给出类别”的约束；调完必须在 E 的 60 条保留样本上复核，不能只优化这 40 条。
+主要短板是 `unclear` 召回 0.700，其余三类 F1 ≥ 0.90；误判集中在模型倾向给“有用的支线”标签而不愿承认信息不足。另见[60 条评审样本的结果](../../../experiments/README.md)。
 
 出现错误时按以下类型归类，并在 PR 中附上对应样本编号：
 

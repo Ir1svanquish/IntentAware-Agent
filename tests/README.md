@@ -5,6 +5,7 @@
 安装开发依赖后，从仓库根目录运行：
 
 ```bash
+python -m pip install -e ".[dev]"
 python -m pytest
 ```
 

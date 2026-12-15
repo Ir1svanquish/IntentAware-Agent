@@ -1,0 +1,54 @@
+{
+  "orders":["GPID","IDGP","DIPG","PGDI","GIDP","DPGI","PDIG","IGPD","GDPI","PIGD","IPDG","DGIP"],
+  "rotation":["0123","1032","2301","3210"],
+  "plans":[
+    {
+      "title":"A ferry trip",
+      "fields":["Day","Departure","Board at","Bring","Seats to book","Meet at","Pick up","Meet by"],
+      "chat":[["Mia","Our ferry leaves on Saturday at 10 am from Pier 3. Ten friends have confirmed. Bring a towel."],
+              ["Sam","The ticket office moved us to Pier 6. They provide towels, so bring a hat instead."],
+              ["Jo","Three more friends just confirmed. We’re still on the Saturday 10 am ferry. Please reserve a seat for each of us."]],
+      "update":[["Mia","Let’s meet at the clock at 9:30 am. We still need water and fruit."],
+                ["Sam","The clock is behind a fence. Meet by the kiosk instead. I’ve got fruit. Can you pick up the other item?"],
+                ["Jo","I’ll bring tickets. Please meet 15 minutes earlier than Mia suggested so we have time to board."]],
+      "options":[["Saturday","Sunday","Monday"],["9 am","10 am","11 am"],["Pier 3","Pier 6","Pier 9"],["A hat","A towel","A jacket"],["10","12","13"],["Clock","Kiosk","Gate"],["Tickets","Fruit","Water"],["9:15 am","9:30 am","9:45 am"]],
+      "key":[0,1,1,0,2,1,2,0],"unit":"ferry passes","need":15,"deals":[[4,65],[5,83],[8,119],[15,250]]
+    },
+    {
+      "title":"An office lunch",
+      "fields":["Day","Lunch starts","Venue","Bring","Meals to order","Collect at","Pick up","Collect by"],
+      "chat":[["Mia","Team lunch is on Friday at 1 pm. We booked Room 3 for 16 guests. Bring a plate."],
+              ["Sam","We’ve moved to Room 5. Plates are provided, so bring a fork instead."],
+              ["Jo","Two of the original guests can’t make it. Lunch is still on Friday at 1 pm. Please order one meal per guest."]],
+      "update":[["Mia","We can collect lunch from the counter at 12:20 pm. We need cups and napkins."],
+                ["Sam","The counter is closed. Use the side door. I have cups. Can you pick up the other item?"],
+                ["Jo","I’ll bring water. The kitchen needs another 15 minutes, so collect lunch 15 minutes later than planned."]],
+      "options":[["Thursday","Friday","Saturday"],["1 pm","2 pm","Noon"],["Room 3","Room 4","Room 5"],["A plate","A bowl","A fork"],["14","16","18"],["Side door","Counter","Lobby"],["Cups","Napkins","Water"],["12:20 pm","12:05 pm","12:35 pm"]],
+      "key":[1,0,2,2,0,0,1,2],"unit":"desserts","need":17,"deals":[[6,48],[5,39],[9,75],[17,158]]
+    },
+    {
+      "title":"A film screening",
+      "fields":["Day","Film starts","Screen","Bring","Tickets to book","Meet at","Pick up","Meet by"],
+      "chat":[["Mia","The film starts on Sunday at 7 pm in Screen 2. Nine friends said yes. Bring a sweater."],
+              ["Sam","Our film has moved to Screen 4. The seats are warm now, so bring a cushion instead of a sweater."],
+              ["Jo","Two more friends just joined. It’s still Sunday at 7 pm. Book one ticket for everyone who has confirmed."]],
+      "update":[["Mia","Meet by the stairs at 6:40 pm. We still need popcorn and juice."],
+                ["Sam","The stairs are closed. Meet by the lift instead. I have juice. Can you pick up the other item?"],
+                ["Jo","I’ll bring cups. The cinema wants us there 15 minutes earlier than Mia suggested for a ticket check."]],
+      "options":[["Saturday","Monday","Sunday"],["5 pm","6 pm","7 pm"],["Screen 4","Screen 2","Screen 1"],["A bag","A cushion","A sweater"],["9","11","13"],["Stairs","Ticket desk","Lift"],["Popcorn","Juice","Cups"],["6:55 pm","6:25 pm","6:40 pm"]],
+      "key":[2,2,0,1,1,2,0,1],"unit":"cinema tickets","need":14,"deals":[[5,93],[6,92],[14,270],[7,129]]
+    },
+    {
+      "title":"A weekend workshop",
+      "fields":["Day","Workshop starts","Venue","Bring","Kits to prepare","Meet at","Pick up","Meet by"],
+      "chat":[["Mia","Our workshop starts on Saturday at 3 pm in East Hall. Fifteen people signed up. Bring a folder."],
+              ["Sam","We have switched to West Hall. They have folders, so bring a notebook instead."],
+              ["Jo","Three people have cancelled. The Saturday 3 pm slot still works. Please prepare one kit per remaining guest."]],
+      "update":[["Mia","Meet at the desk at 2:15 pm. We still need labels and markers."],
+                ["Sam","The desk is being moved, so meet by the shelves. I have labels. Can you pick up the other item?"],
+                ["Jo","I’ll bring tape. We can only enter 15 minutes later than Mia suggested. Let’s meet at that new time."]],
+      "options":[["Sunday","Saturday","Friday"],["3 pm","2 pm","4 pm"],["North Hall","West Hall","East Hall"],["A notebook","A folder","A pen"],["15","18","12"],["Shelves","Desk","Door"],["Tape","Markers","Labels"],["2:15 pm","2:00 pm","2:30 pm"]],
+      "key":[1,0,1,0,2,0,1,2],"unit":"art packs","need":15,"deals":[[6,54],[5,47],[8,75],[15,159]]
+    }
+  ]
+}

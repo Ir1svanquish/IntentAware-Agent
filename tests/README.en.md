@@ -5,6 +5,7 @@ Language: [Chinese](README.md) | **English**
 Install the development dependencies, then run this command from the repository root:
 
 ```bash
+python -m pip install -e ".[dev]"
 python -m pytest
 ```
 
@@ -29,4 +30,4 @@ QT_QPA_PLATFORM=offscreen python -m pytest
 
 Manually check normal launch, `--demo`, and `--manual`. Automatic mode should display a task or an explicit uncertain state after a stable observation. Correcting a task and then switching applications must preserve the main task and must not create confirmed progress. Delayed activity results must not reappear after pause or exclusion.
 
-[Setup and development guide (Chinese)](../docs/GETTING_STARTED.md)
+[Windows user guide](../docs/GETTING_STARTED.en.md) · [Developer guide](../docs/README.en.md)

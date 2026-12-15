@@ -45,7 +45,7 @@ Windows 用户可以[下载 64 位便携版](../README.zh-CN.md#windows-64-位)�
 3. 如果想用同一个模型识别屏幕和回答问题，选择支持图片的模型，并勾选 **也用于后台委托** 或 **也用于视觉识别**。只想问问题，可以只配置委托模型。
 4. 点 **应用**。允许发送截图前，请确认接收截图、主任务和下一步的服务地址。要清除某项配置，点 **恢复默认模型**。
 
-服务需要兼容 OpenAI Chat Completions 接口。可参考 [Gemini](https://ai.google.dev/gemini-api/docs/openai)、[Claude](https://platform.claude.com/docs/en/api/openai-sdk) 和 [Ollama](https://docs.ollama.com/api/openai-compatibility) 的接入说明。如果已经登录 Codex，也可以在对应设置里读取当前账号可用的模型。
+服务需要兼容 OpenAI Chat Completions 接口。可参考 [Gemini](https://ai.google.dev/gemini-api/docs/openai) 和 [Ollama](https://docs.ollama.com/api/openai-compatibility) 的接入说明。[Claude 文档](https://platform.claude.com/docs/en/api/openai-sdk)在部分地区可能无法打开。如果已经登录 Codex，也可以在对应设置里读取当前账号可用的模型。
 
 ## 从悬浮窗向 AI 提问
 
@@ -231,4 +231,4 @@ QT_QPA_PLATFORM=offscreen python -m pytest
 
 测试使用临时数据库和可控制的观察输入。原生适配器仍需在 Windows 或 Linux X11 真机验证；无显示测试不能证明系统已授予窗口访问权限。提交 PR 时附相关测试结果，以及可复现的正常、失败或取消操作。
 
-[项目首页](../README.md) · [认领任务](WORKSTREAMS.md)
+[项目首页](../README.zh-CN.md) · [评估结果](../experiments/README.md)

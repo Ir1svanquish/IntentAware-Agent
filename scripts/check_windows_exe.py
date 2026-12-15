@@ -24,6 +24,11 @@ def check_resources(executable: Path) -> None:
     expected = [
         bundle / "QUICKSTART.zh-CN.txt",
         bundle / "QUICKSTART.en.txt",
+        bundle / "LICENSE",
+        bundle / "THIRD-PARTY.md",
+        *(bundle / "licenses" / name for name in (
+            "LGPL-3.0-only.txt", "GPL-3.0-only.txt", "Python.txt", "PyInstaller.txt", "versions.txt",
+        )),
         runtime / "python311.dll",
         runtime / "PySide6" / "plugins" / "platforms" / "qwindows.dll",
         runtime / "intentaware" / "ui" / "assets" / "intentaware.ico",

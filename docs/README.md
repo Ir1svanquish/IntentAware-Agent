@@ -4,7 +4,7 @@
 
 - [桌面应用上手指南](GETTING_STARTED.md)：安装、自动识别、手动修正、离线演示、模块接入和测试。
 - [离线演示](MVP_DEMO.md)。
-- [任务认领与验收](WORKSTREAMS.md)：各板块的任务与交付要求。
+- [实验结果](../experiments/README.md)涵盖活动分类、委托质量与交付时机。
 - [共享数据](../src/intentaware/contracts/models.py)与[模块接口](../src/intentaware/contracts/interfaces.py)：跨模块输入输出约定。
 - [前台观察与任务监视器](../src/intentaware/activity/)：平台适配、稳定采样、暂停与排除应用。
 - [本地识别](../src/intentaware/nlp/local.py)：从标题推断任务并分类活动。

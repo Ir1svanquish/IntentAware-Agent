@@ -1,3 +1,3 @@
-"""IntentAware: a small, runnable desktop project for collaborative development."""
+"""IntentAware helps users resume tasks and choose when to see AI answers."""
 
 __version__ = "0.1.0"

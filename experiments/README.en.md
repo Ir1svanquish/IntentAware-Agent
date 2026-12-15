@@ -1,35 +1,49 @@
-Language: [Chinese](README.md) | **English**
+[简体中文](README.md) · [Home](../README.md)
 
-# Experiments
+# Evaluation
 
-Retain the proposal's **G/P/I/D** conditions, **60 task-context examples** with two reviewers, **40 held-out delegation requests**, and planned within-participant study with **12–18 adults**. The research has not been completed. Begin preparation in week 1 and satisfy consent and ethics requirements before participant testing.
+## Recognising activity
 
-The desktop observes application names and window titles, then uses local rules to infer tasks and classify activities. The [MVP demo](../docs/MVP_DEMO.en.md) uses simulated observations and an offline source excerpt. Record the platform, observation mode, and rule or model version. Keep demo data separate from formal evaluation and keep development examples separate from held-out examples.
+Two reviewers labelled 60 Chinese text scenarios and agreed on 59. They resolved their one disagreement before scoring. Saving examples of slide layouts (`holdout-019`) was useful but optional. The original candidate file still labels it necessary.
 
-| Evaluation area | Planned measures or records |
-| --- | --- |
-| Activity classification | Keyword baseline, macro-F1, false-warning rate; examine uncertainty and human corrections |
-| Task performance | Completion, output quality, and time to resume the main task |
-| Delegation | Answer quality, source and citation support, and unresolved points |
-| Burden and cost | Perceived burden, latency, and token usage; local rules and offline examples do not constitute live-model evaluation |
+| Method | Correct | Macro-F1 | Potential false alerts |
+| --- | ---: | ---: | ---: |
+| Keyword rules | 19/60 | 0.226 | 27/29 |
+| DeepSeek-V4.1-Flash | 58/60 | 0.967 | 0/29 |
+| gpt-6.2-sol | 58/60 | 0.966 | 1/29 |
 
-The experiment page exports JSONL for the current `run_id`. Use `job_id` to distinguish `delegation_completed` (ready in the background) from `delegation_delivered` (delivered). The resume button logs `resume_requested` for counting clicks.
+We counted a potential false alert when a method labelled progress or necessary preparation as optional or unclear. No keyword rule matched 54 descriptions. Both models missed the slide example. The tasks resemble the separate 40 development examples. Full-screen recognition still needs its own evaluation.
 
-Raw ongoing window titles are not appended to event exports. Automatically seeded and user-edited task titles are saved in local task records. Avoid identifiable personal data in study records, and review explicitly saved task, progress, and detour content before sharing.
+Run these commands from the repository root with Python 3.11 or later.
 
-## Evaluation tools
+```bash
+python -m experiments.review_scores
+python -m experiments.evaluate isolate tests/fixtures/nlp_samples.jsonl experiments/data/holdout_contexts.jsonl
+```
 
-Run the CLI from the repository root. These commands use the Python standard library. Add `--json` for machine-readable output.
+The first command reruns the keyword rules and scores [recorded predictions](reviewed_activity.csv) against the final labels. It makes no network requests. Both model runs used `classify_v1@0d676046` with one scenario per context. DeepSeek needed one retry and did not expose per-case latency or usage. The second command checks for exact overlap. Running `baseline` on the original [candidates](data/README.md) instead uses the draft labels and gives 0.227.
+
+## Checking answers
+
+Two reviewers gave 40 answers a mean usefulness score of 4.84/5. Source support averaged 4.04/5 across 37 rated answers. Both reviewers had trouble opening 12 of 77 source entries. A useful answer can still leave the reader with work to verify a claim.
+
+## Choosing when to deliver
+
+In a separate browser study, 16 sessions each covered four conditions. Users handled the question themselves (G), saved it (P), or received an answer immediately (I) or at a checkpoint (D). We paired D and I within each session. Users made 91 of 96 planning choices correctly with deferred answers and 79 of 96 with immediate answers. The median paired difference was 4.81 seconds less for plan confirmation and 5.70 seconds more for the subsequent response. The total time difference was inconclusive.
+
+The study measured short planning tasks with early viewing disabled. It cannot establish a long-term effect on attention. The desktop log commands below measure a separate workflow. Raw session data and completed review forms remain private.
+
+[Inspect the four planning tasks, protocol and scoring code](planning/README.md)
+
+## Desktop event logs
+
+Use `--demo` or specify `--condition` to see **Experiments & Logs**. Export the current run before changing conditions. Replace `events.jsonl` with the exported file.
 
 ```bash
 python -m experiments.evaluate check events.jsonl
 python -m experiments.evaluate events events.jsonl
-python -m experiments.evaluate baseline experiments/data/holdout_contexts.jsonl
-python -m experiments.evaluate isolate dev_samples.jsonl experiments/data/holdout_contexts.jsonl
 ```
 
-Replace `dev_samples.jsonl` with the B module's development dataset. The candidate pool contains 60 classification examples and 40 delegation requests. Use the baseline command on candidates to check the workflow. Formal evaluation uses datasets frozen after reviewer checks. [Candidate datasets and reviewer workflow (Chinese)](data/README.md).
+Match `delegation_completed` and `delegation_delivered` by job ID to measure the wait after an answer is ready. The desktop recovery measure runs from `distraction_prompted` to an observed `effective_edit` on the same task. Clicking Resume alone does not establish that work resumed.
 
-Measure resumption from `distraction_prompted` to the next meaningful main-task edit (`effective_edit`) under the same `run_id` and `goal_id`. The desktop logs the displayed detour prompt. The observer uses **Record main-task edit** on the **Experiments & Logs** page after seeing a meaningful edit to the original task. Demo runs identify themselves with `observation_mode: "demo"` on `session_started`. The analyzer reports missing start or end events and excludes incomplete pairs from timing statistics. Delegation delivery delay uses `delegation_completed` and `delegation_delivered`.
-
-[Setup guide (Chinese)](../docs/GETTING_STARTED.md) · [Development and evaluation tasks](../TODO.en.md)
+[Offline walkthrough](../docs/MVP_DEMO.en.md) · [Windows user guide](../docs/GETTING_STARTED.en.md)

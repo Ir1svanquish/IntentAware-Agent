@@ -8,7 +8,7 @@
 Keep working while your AI assistant looks things up. Read the answers when you're ready.</p>
 
 <p align="center">
-  <a href="#windows-64-bit"><strong>Download for Windows</strong></a> ·
+  <a href="https://github.com/Ir1svanquish/IntentAware-Agent/releases/latest/download/IntentAware-Windows-x64.zip"><strong>Download for Windows x64</strong></a> ·
   <a href="#a-reading-session">See how it works</a> ·
   <a href="docs/GETTING_STARTED.en.md">User guide</a> ·
   <a href="README.zh-CN.md">简体中文</a>
@@ -26,9 +26,11 @@ IntentAware is a Windows app that lets you ask that question without leaving the
 
 ## Windows 64-bit
 
-1. Sign in to GitHub, open [Windows builds](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml?query=branch%3Amain) and choose the latest run with a green check mark.
-2. Under **Artifacts**, download **IntentAware-Windows-x64.zip** and extract the whole ZIP.
-3. Open the `IntentAware` folder and double-click **IntentAware.exe**. Python is included. If you move the app, move the entire folder.
+1. [Download the portable ZIP](https://github.com/Ir1svanquish/IntentAware-Agent/releases/latest/download/IntentAware-Windows-x64.zip). Python is included.
+2. Right-click the ZIP and choose **Extract All**.
+3. Open the `IntentAware` folder and double-click **IntentAware.exe**. Keep the `_internal` folder beside the executable.
+
+[Release notes](https://github.com/Ir1svanquish/IntentAware-Agent/releases/latest) · [SHA-256 checksum](https://github.com/Ir1svanquish/IntentAware-Agent/releases/latest/download/IntentAware-Windows-x64.zip.sha256)
 
 You can start saving tasks and notes right away. Try the [offline demo](docs/MVP_DEMO.en.md) for a sample answer, or [connect a model](#connect-a-model) to ask your own questions and analyze what's on screen.
 
@@ -109,6 +111,14 @@ The screenshots show a sample task, model ID and answer. Available tools vary by
 - **When you ask a question**, the assistant gets what you type. IntentAware leaves out your progress notes and past answers unless you include them yourself. **Web search** may also send your question to external search services.
 - **Local storage.** IntentAware saves tasks and notes on your computer in SQLite. By default, it also saves questions, answers and sources in plain text. Turn off future saves in **Settings → Delegation history** or delete individual entries in **History**.
 
+## Evaluation
+
+GPT and DeepSeek each classified 58 of 60 short activity descriptions correctly. Keyword rules classified 19. The test used text descriptions. Accuracy on full-screen images remains an open question.
+
+In 16 planning sessions, users confirmed their plans sooner when answers waited for a checkpoint. They then spent longer on the side question. We found no clear reduction in total time.
+
+[Recalculate the scores and read the study limitations](experiments/README.en.md)
+
 ## Run from source
 
 On Windows with Python 3.11 or later, double-click `start.bat` or run these commands in PowerShell from the repository root.
@@ -120,3 +130,7 @@ py -3 -m venv .venv
 ```
 
 [Developer guide](docs/README.en.md) · [Tests](tests/README.en.md) · [Evaluation](experiments/README.en.md) · [Report an issue](https://github.com/Ir1svanquish/IntentAware-Agent/issues)
+
+## License
+
+IntentAware is available under the [MIT License](LICENSE). The Windows package includes [third-party notices](scripts/windows-portable/THIRD-PARTY.md).

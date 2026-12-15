@@ -237,3 +237,9 @@ intentaware-events*.jsonl
 # uv 本地缓存与解释器（本机开发用）
 .uv-cache/
 .uv-python/
+
+# Local report drafts, review sheets and generated study outputs
+/output/
+/tmp/
+/IntentAware-Agent-Handoff.md
+/delegation_eval.csv

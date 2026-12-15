@@ -2,19 +2,19 @@ Language: [Chinese](README.md) | **English**
 
 # PySide6 desktop source
 
-After installing from the repository root, run `python -m intentaware --lang en` to open the workbench in English. To save a language preference, go to **Settings → Interface language** and restart the app. Normal launch observes the foreground application and window title, then applies local task-inference and classification rules. `--demo` uses simulated observations; `--manual` starts with recognition paused. Delegation remains an offline demonstration.
+On Windows, run `python -m intentaware --vision-preview --lang en` to match the portable launcher. After setup, a model can analyse screenshots and answer questions. Use `--demo` for simulated windows and a sample answer.
 
 | Entry point | Responsibility |
 | --- | --- |
 | A [Desktop UI](ui/README.md) | `ui/window.py` and `ui/theme.py`: current task, automatic activity, correction, detours, delegation, and experiment pages. |
 | B [Task and activity classification](nlp/README.md) | `nlp/local.py`: `LocalTaskRecognizer` infers task suggestions and `LocalActivityClassifier` provides four-way classification. `nlp/demo.py` retains the original demo classifier. |
 | C [Task memory](memory/README.md) | `memory/store.py`: SQLite storage for tasks, confirmed progress, detours, events, and observation preferences. |
-| D [Asynchronous delegation](delegation/README.md) | `delegation/demo.py`: offline background delegation for completion, delivery, and cancellation checks. |
+| D [Delegation](delegation/README.md) | `delegation/compatible.py` and `delegation/codex.py` handle model requests. `delegation/demo.py` supplies the offline example. |
 | E [Evaluation](../../experiments/) | Uses JSONL events from each G/P/I/D run, with separate observation of meaningful main-task edits. |
 | F [Foreground observation](activity/README.md) and [shared contracts](contracts/README.md) | `activity/` handles platform adapters, stable sampling, and the task monitor. `contracts/`, `session.py`, and `__main__.py` define shared values, coordinate the session, and assemble the app. |
 
-Observation uses native Windows APIs or Linux X11 `xprop`. Automatic observation is not supported on macOS or Wayland. Raw ongoing window titles are omitted from event exports, while inferred task titles are saved as local tasks. Observations never populate confirmed progress.
+The [title observer](activity/README.md) uses local window information. With permission, the [focus panel](ui/vision_preview.py) can send a full image of the selected display to the vision model. Progress always requires user confirmation.
 
-Reusing a data directory restores tasks, progress, detours, and pause/exclusion preferences. Delegation jobs are actionable only in the current study run; running jobs are not resumed after restarting.
+Reusing a data directory restores tasks and notes. Everyday mode saves completed answers by default. Launching with `--demo` or `--condition` opens the experiment controls and disables everyday history.
 
-[Windows user guide](../../docs/GETTING_STARTED.en.md) · [Home](../../README.md) · [Claim work](../../docs/WORKSTREAMS.md)
+[Windows user guide](../../docs/GETTING_STARTED.en.md) · [Home](../../README.md)

@@ -1,4 +1,8 @@
-# 评估样本候选池（非金标准）
+# 原始候选题与空白评审表
+
+[English results](../README.en.md) · [最终结果](../README.md)
+
+这里保留出题时的标签与空白表。复算终稿请使用[裁定后的分类记录](../reviewed_activity.csv)。
 
 本目录由 `python -m experiments.data.prepare_samples` 生成，包含：
 
@@ -20,10 +24,10 @@
 
 1. 两名评审各自在 `annotation_sheet.csv` 独立填写 `reviewer_a_label` / `reviewer_b_label`，填写时不要看 `expected_label` 和 `baseline_prediction`，避免锚定偏差。
 2. 对分歧样本讨论出 `final_label`，记录 `disagreement_reason`。
-3. 把最终标签写回 JSONL（覆盖 `expected_label`），并把 `review_status` 改为 `approved`。
+3. 将最终标签按 ID 单独保存，保留候选文件中的原始标签。
 4. 用 `python -m experiments.evaluate isolate <B模块开发样本> holdout_contexts.jsonl` 校验与 B 模块 40 条开发样本的字面隔离。
 5. 冻结样本文件（提交 PR 后不再改动），之后再跑评估。
 
 ## 与 B 模块的分工
 
-B 模块（PR #13）的 40 条样本是**开发集**，用于调 Prompt；本目录的 60 条为**候选保留集**。PR #18 中已用实际的 40 条开发样本检查 ID、活动描述及目标与活动组合，字面重叠均为零。冻结前还需由评审复核语义重叠。冻结后的样本留给正式评估。
+40 条开发题与 60 条评审题没有完全相同的活动描述，但涉及相似的任务。评审结果已公开，后续调参应另留一组评估题。

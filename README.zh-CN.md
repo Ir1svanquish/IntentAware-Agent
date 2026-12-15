@@ -8,7 +8,7 @@
 IntentAware 是一款 Windows 桌面助手，帮你记下做到哪儿了、接下来要做什么。</p>
 
 <p align="center">
-  <a href="#windows-64-位"><strong>下载 Windows 便携版</strong></a> ·
+  <a href="https://github.com/Ir1svanquish/IntentAware-Agent/releases/latest/download/IntentAware-Windows-x64.zip"><strong>下载 Windows 64 位便携版</strong></a> ·
   <a href="#用它读一篇论文">看看怎么用</a> ·
   <a href="docs/GETTING_STARTED.md">使用指南</a> ·
   <a href="README.md">English</a>
@@ -22,9 +22,11 @@ IntentAware 是一款 Windows 桌面助手，帮你记下做到哪儿了、接�
 
 ## Windows 64 位
 
-1. 登录 GitHub，打开 [Windows 构建列表](https://github.com/Ir1svanquish/IntentAware-Agent/actions/workflows/windows-exe.yml?query=branch%3Amain)，选择最近一次带绿色对勾的记录。
-2. 在页面底部的 **Artifacts** 下载 **IntentAware-Windows-x64.zip**，完整解压。
-3. 打开 `IntentAware` 文件夹，双击 **IntentAware.exe**。便携版自带 Python，换位置时请一起移动整个文件夹。
+1. [下载 Windows 便携版 ZIP](https://github.com/Ir1svanquish/IntentAware-Agent/releases/latest/download/IntentAware-Windows-x64.zip)。便携版自带 Python。
+2. 右键单击压缩包，选择「全部解压缩」。
+3. 打开 `IntentAware` 文件夹，双击 **IntentAware.exe**。如需更换位置，请移动整个文件夹，保留其中的 `_internal` 目录。
+
+[版本说明](https://github.com/Ir1svanquish/IntentAware-Agent/releases/latest) · [SHA-256 校验文件](https://github.com/Ir1svanquish/IntentAware-Agent/releases/latest/download/IntentAware-Windows-x64.zip.sha256)
 
 首次打开默认显示英文。要切换到简体中文，请在 **Settings → Interface language** 选择 **Simplified Chinese**，然后重启应用。
 
@@ -107,6 +109,14 @@ IntentAware 是一款 Windows 桌面助手，帮你记下做到哪儿了、接�
 - **向 AI 提问**时，应用只会把你输入的内容作为问题发送，不会自动附上进度笔记和历史回答。选择 **网页检索** 时，问题还可能发给外部搜索服务。
 - **任务和笔记**保存在本机的 SQLite 数据库中。应用默认以明文保存已完成的问答和来源。你可以在 **设置 → 委托历史** 关闭后续保存，或在 **历史** 里删除单条记录。
 
+## 实验结果
+
+在 60 条文字描述的活动中，GPT 和 DeepSeek 各判对 58 条，关键词规则判对 19 条。整屏截图识别的准确率仍需单独测试。
+
+在 16 场规划任务中，等到检查点再交付答案时，用户更早确认主计划，但随后回答支线问题花了更长时间。总耗时没有明确缩短。
+
+[复算分数与查看研究局限](experiments/README.md)
+
 ## 从源码运行
 
 Windows 安装 Python 3.11 或更新版本后，双击仓库根目录的 `start.bat`，或在该目录打开 PowerShell，运行以下命令。
@@ -118,3 +128,7 @@ py -3 -m venv .venv
 ```
 
 [其他平台的使用限制](docs/GETTING_STARTED.md#手动模式与平台限制) · [开发文档](docs/README.md) · [测试](tests/README.md) · [研究与评估](experiments/README.md)
+
+## 许可证
+
+IntentAware 采用 [MIT 许可证](LICENSE)。Windows 便携版附有[第三方组件说明](scripts/windows-portable/THIRD-PARTY.md)。

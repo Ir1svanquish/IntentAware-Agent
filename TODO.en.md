@@ -1,8 +1,8 @@
 Language: [Chinese](TODO.md) | **English**
 
-# Four-week Sprint Checklist
+# Archived four-week plan
 
-> The desktop workbench combines foreground observation, task correction, detour recovery, delegation and event export. Follow the [offline MVP demo](docs/MVP_DEMO.en.md). The LLM scored 0.896 macro-F1 on 40 development examples. Live-service validation, held-out evaluation and the participant study remain pending. Claim modules in [GitHub Issues](https://github.com/Ir1svanquish/IntentAware-Agent/issues).
+> This was the original project plan. For the completed evaluation, see [results and limitations](experiments/README.en.md).
 
 ## Week 1 — Foundation and early study preparation
 

@@ -1,8 +1,8 @@
 语言：**简体中文** | [English](TODO.en.md)
 
-# 四周冲刺任务清单
+# 四周开发计划（历史记录）
 
-> 桌面端已整合自动观察、任务修正、支线恢复、异步委托和日志导出。可按 [MVP 演示指南](docs/MVP_DEMO.md) 离线跑通。LLM 在 40 条开发样本上的 Macro-F1 为 0.896。真实服务联调、正式保留集和参与者研究仍待验证。具体模块可在 [GitHub Issues](https://github.com/Ir1svanquish/IntentAware-Agent/issues) 认领。
+> 此处保留项目启动时的计划。请查看[最终评估结果与局限](experiments/README.md)。
 
 ## 第 1 周 — 核心基础与提前准备实验
 

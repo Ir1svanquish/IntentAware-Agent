@@ -1,21 +1,9 @@
-Language: [Chinese](CONTRIBUTING.md) | **English**
+[简体中文](CONTRIBUTING.md) · [Home](README.md)
 
-# Contributing Guide (Four-week Desktop MVP)
+# Contributing
 
-- **Claim work:** Comment on [GitHub Issues](https://github.com/Ir1svanquish/IntentAware-Agent/issues) to claim a module or subtask; maintainers confirm assignees. No one is preassigned. F is shared and may be coordinated by a member with another role.
-- **Contracts first:** Python-first project. Agree on data models, function signatures, SQLite schema, LLM adapter and experiment events; use mock fixtures for parallel development.
-- **Branches:** Branch from `main`: `feature/desktop-ui`, `feature/intent-nlp`, `feature/task-memory`, `feature/delegation`, `feature/evaluation` or `feature/shared-contracts`.
-- **Pull requests:** Document changes, reproducible setup/tests, error handling and contract modifications; request review by another teammate.
-- **Scope approval:** The pivot from extension to manual-context desktop app requires supervisor sign-off; do not silently reduce research controls or study requirements.
-- **Privacy and integrity:** No credentials, identifiable participants, unapproved context or fabricated evaluation outcomes.
+Describe the task you were trying to finish, your Windows and Python versions, and what happened. For model issues, include the provider, model ID and answer mode. Remove keys, window titles, private notes and personal details from examples.
 
-## PR acceptance checklist
+Run the [offline tests](tests/README.en.md) before opening a pull request. For interface changes check English and Simplified Chinese, light and dark themes, and keyboard access. For delivery changes check immediate replies, checkpoints, cancellation and late results. Explain which checks required live services.
 
-- [ ] Scope and affected modules stated
-- [ ] Reproducible setup, happy-path and failure checks
-- [ ] Shared contracts followed or changes coordinated
-- [ ] No secrets/private data
-- [ ] G/P/I/D controls retained where applicable
-- [ ] Reviewed by another teammate
-
-[Workstream claiming and acceptance guide](docs/WORKSTREAMS.md)
+[Developer guide](docs/README.en.md) · [Evaluation](experiments/README.en.md)

@@ -1,25 +1,32 @@
-语言 / Language：**简体中文** | [English](README.en.md)
+[English](README.en.md) · [项目首页](../README.zh-CN.md)
 
-# 研究实验
+# 评估结果
 
-保留 Proposal 的 **G/P/I/D** 条件、**60 个活动上下文样本**（两位评审）、**40 个独立保留的委托请求**，以及计划中的 **12–18 名成年参与者组内实验**。研究尚未完成；实验准备从第 1 周开始，参与者测试须先满足同意及伦理要求。
+## 活动识别
 
-桌面端可自动观察应用名称和窗口标题，使用本地规则推断任务和分类活动。[MVP 演示](../docs/MVP_DEMO.md)使用模拟观察和预置正文摘录。实验时记录平台、观察模式、规则或模型版本，并将模拟演示数据与正式评估分开。开发样本和保留评估样本也须分离。
+两位评审对 60 条中文文字场景中的 59 条意见一致。唯一分歧是 `holdout-019`。收藏答辩幻灯片排版有帮助，但不影响继续制作，因此最终判为可选探索。
 
-| 评估内容 | 计划指标或记录 |
-| --- | --- |
-| 活动分类 | 关键词基线、Macro-F1、误提醒率；检查低置信度与人工修正情况 |
-| 任务表现 | 任务完成情况、输出质量、恢复主任务所需时间 |
-| 委托结果 | 答案质量、来源与引用支持、未解决点 |
-| 使用负担与成本 | 感知负担、延迟、Token 用量；本地规则和离线演示不作为真实模型结果 |
+| 方法 | 正确数 | Macro-F1 | 潜在误提醒 |
+| --- | ---: | ---: | ---: |
+| 关键词规则 | 19/60 | 0.226 | 27/29 |
+| DeepSeek-V4.1-Flash | 58/60 | 0.967 | 0/29 |
+| gpt-6.2-sol | 58/60 | 0.966 | 1/29 |
 
-「实验与记录」导出当前 `run_id` 的 JSONL。按 `job_id` 区分 `delegation_completed`（后台就绪）与 `delegation_delivered`（交付）；点击恢复产生 `resume_requested`。恢复时间终点必须是**下一次有意义的主任务编辑**，不能用返回按钮、窗口切换或标题分类替代，需在受控研究中另行观测。
+29 条属于直接进展或必要准备。将它们判为可选探索或不确定，计作潜在误提醒。54 条描述没有命中关键词规则。两个模型都判断错了幻灯片一题。评审题与 40 道开发题的任务相似，整屏截图的识别效果还需要单独测试。
 
-持续观察的原始窗口标题不会追加到事件导出，自动生成或人工修正的任务标题会保存在本地任务中。实验记录避免包含可识别个人数据，分享前检查用户主动保存的任务、进度与支线内容。
+在仓库根目录运行 `python -m experiments.review_scores` 即可重跑规则，并对[已记录的模型输出](reviewed_activity.csv)按最终标签评分。两次模型测试均使用 `classify_v1@0d676046`，每题独立。DeepSeek 重试了一次，未提供逐题耗时与用量。直接对[原始候选题](data/README.md)运行 `baseline` 会使用设计标签，得到 0.227。
 
-## E 模块评估工具
+## 委托与交付
 
-在仓库根目录运行 `python -m experiments.evaluate`。工具只使用 Python 标准库，支持日志校验、分类基线和事件分析。[候选样本与标注流程](data/README.md)已提供，双人标注、正式评估和组内实验继续在 [Issue #5](https://github.com/Ir1svanquish/IntentAware-Agent/issues/5) 跟进。
+- 两名评审对 40 条委托答案的实用性平均打出 4.84/5。37 条有来源评分的答案平均为 4.04/5。77 个来源条目中有 12 个两人都遇到访问问题。
+- 单独的浏览器实验包含 16 场完整记录，每场覆盖自行处理（G）、暂存（P）、即时交付（I）和检查点交付（D）。同场配对比较 D 和 I，D 的计划确认时间中位差为 −4.81 秒，后续回答支线问题的时间中位差为 +5.70 秒。规划选择正确数分别为 91/96 与 79/96。总耗时没有明确缩短。
+- 该实验只测短时规划，D 条件关闭提前查看。下文的桌面事件分析另有计时定义。原始会话和评审表不公开。
+
+[查看四个规划任务、实验流程和计分代码](planning/README.md)
+
+## 桌面日志分析
+
+使用 `--demo` 或显式指定 `--condition` 可打开「实验与记录」。切换条件前请导出当前轮次，以下命令中的 `events.jsonl` 替换成导出的文件。
 
 ```bash
 # 1. 导出事件自检：结构与委托生命周期
@@ -32,10 +39,10 @@ python -m experiments.evaluate baseline experiments/data/holdout_contexts.jsonl
 python -m experiments.evaluate events events.jsonl
 
 # 4. 开发集与保留集的字面隔离检查
-python -m experiments.evaluate isolate dev_samples.jsonl experiments/data/holdout_contexts.jsonl
+python -m experiments.evaluate isolate tests/fixtures/nlp_samples.jsonl experiments/data/holdout_contexts.jsonl
 ```
 
-每个子命令加 `--json` 可输出结构化结果。退出码 `0` 表示正常，`1` 表示检查未通过，`2` 表示输入错误。示例中的 `dev_samples.jsonl` 代表 B 模块的开发样本文件。
+每个子命令加 `--json` 可输出结构化结果。退出码 `0` 表示正常，`1` 表示检查未通过，`2` 表示输入错误。示例中的 `tests/fixtures/nlp_samples.jsonl` 代表 B 模块的开发样本文件。
 
 ### 与 B 模块的分工
 
@@ -66,4 +73,4 @@ B 模块 `nlp/evaluate.py` 负责用 LLM 分类器跑样本并计算 Macro-F1、
 
 标签取 `direct_progress` / `necessary_preparation` / `optional_exploration` / `unclear`。开发样本（B 模块 40 条）与保留样本（E 模块 60 条）必须分开存放，提交前用 `isolate` 校验。测试见 [`tests/test_check_events.py`](../tests/test_check_events.py) 和 [`tests/test_experiment_evaluation.py`](../tests/test_experiment_evaluation.py)。
 
-[上手指南](../docs/GETTING_STARTED.md) · [开发与评估任务](../TODO.md)
+[上手指南](../docs/GETTING_STARTED.md)

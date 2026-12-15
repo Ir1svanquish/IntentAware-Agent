@@ -1,21 +1,9 @@
-语言：**简体中文** | [English](CONTRIBUTING.en.md)
+[English](CONTRIBUTING.en.md) · [项目首页](README.zh-CN.md)
 
-# 组员协作指南（四周桌面版）
+# 参与开发
 
-- **认领：** 到 [GitHub Issues](https://github.com/Ir1svanquish/IntentAware-Agent/issues) 评论认领整个模块或子任务，维护者确认 Assignee；无人默认被指派。F 为全组共享契约任务，可兼任。
-- **先约定接口：** 全项目以 Python 为主，先确认数据模型、模块函数签名、SQLite schema、LLM Adapter 和实验事件格式；其他模块可用 Mock 实现并行。
-- **分支：** 从 `main` 建 `feature/desktop-ui`、`feature/intent-nlp`、`feature/task-memory`、`feature/delegation`、`feature/evaluation` 或 `feature/shared-contracts`。
-- **PR：** 写明改动、运行/测试步骤、错误处理和涉及的接口变更；由至少一位其他组员审阅后合并。
-- **范围变动：** 从浏览器扩展转到手动输入桌面端需要导师确认；研究对照、指标与招募要求不得擅自降低。
-- **隐私与诚信：** 不提交密钥、可识别参与者信息、未经批准的内容；不伪造实验结果。
+反馈问题时请说明操作步骤、预期结果、实际表现和运行环境。涉及模型时可附服务商、模型名和回答模式。分享前请去掉密钥、窗口标题、私人笔记和身份信息。
 
-## PR 验收清单
+提交改动前请运行[离线测试](tests/README.md)。界面改动需检查中英文、深浅主题和键盘操作。委托改动需检查即时交付、检查点、取消及迟到结果。请标明哪些检查使用了真实服务。
 
-- [ ] 说明了功能和受影响的模块
-- [ ] 有可复现运行步骤、正常/异常测试
-- [ ] 与共享数据契约一致或已提前协调更改
-- [ ] 未包含密钥或私人数据
-- [ ] 涉及 G/P/I/D 时保持实验控制变量
-- [ ] 至少一名其他组员完成 Review
-
-[板块认领与详细验收](docs/WORKSTREAMS.md)
+[开发文档](docs/README.md) · [评估结果](experiments/README.md)

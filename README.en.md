@@ -4,7 +4,7 @@
 
 ## Windows 64-bit
 
-[Download and run the portable Windows app](README.md#windows-64-bit).
+[Download the Windows ZIP](https://github.com/Ir1svanquish/IntentAware-Agent/releases/latest/download/IntentAware-Windows-x64.zip) · [Installation steps](README.md#windows-64-bit) · [Release notes](https://github.com/Ir1svanquish/IntentAware-Agent/releases/latest)
 
 ## Run from source
 
